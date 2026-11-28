@@ -10,6 +10,7 @@ const { allQuery, getQuery, runQuery, withClient, allWithClient, getWithClient }
 const { validPeriod, physicalHistory, buildSnapshot, mergeChoices, restoreSavedActivities, validateChoices } = require('../services/relatorioSemanalService');
 const { compararMaoObra } = require('../services/hseComparativo');
 const { consolidateWeather } = require('../services/relatorioSemanalClima');
+const { resumoHseSemanal } = require('../services/hseResumoSemanal');
 const router = express.Router();
 router.use(auth, requirePermission(PERMISSIONS.EAP_VIEW));
 async function projectAccess(req, res) {
@@ -19,6 +20,14 @@ async function projectAccess(req, res) {
   const project = await getQuery('SELECT id,nome,empresa_responsavel,empresa_executante,logo_empresa_responsavel,logo_empresa_executante FROM projetos WHERE id=? AND tenant_id=?', [id, req.tenantId]);
   req.weeklyProject=project;
   if (!project) res.status(404).json({ erro: 'Projeto não encontrado.' });
+  if(project){
+    let config=null;
+    try{config=(await getQuery('SELECT dados FROM hse_configuracoes_versoes WHERE tenant_id=? AND projeto_id=? ORDER BY criado_em DESC,id DESC LIMIT 1',[req.tenantId,id]))?.dados || null;}
+    catch(error){if(!['42P01','42501'].includes(error.code))throw error;}
+    const usuario=Number(req.usuario.id),autorizado=hasPermission(req.usuario,PERMISSIONS.HSE_REPORTS_VIEW)||Number(config?.responsavel_id)===usuario||(config?.validadores || []).map(Number).includes(usuario);
+    req.weeklyHseAccess=!!config?.funcionalidades_etapa3?.relatorio_semanal && autorizado;req.weeklyHseConfig=config;
+    req.weeklyIncidentAccess=!!config?.funcionalidades_etapa3?.incidentes && ((config?.autorizados_incidentes || []).map(Number).includes(usuario)||hasPermission(req.usuario,PERMISSIONS.HSE_INCIDENTS_VIEW));
+  }
   return project;
 }
 async function source(req, project, inicio, fim) {
@@ -56,7 +65,14 @@ async function source(req, project, inicio, fim) {
   snapshot.comparativo_mao_obra = compararMaoObra({inicio,fim,calendario,previsoes,rdos:rdosPresenca});
   snapshot.curva_s=await cutoffCurve(req,project.id,fim,activities,entries,allQuery);
   snapshot.logos_empresas=companyLogos(project,req.tenantId);
-  snapshot.revisao_atividades = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  if(req.weeklyHseAccess){
+    await client.query('SAVEPOINT hse_semanal');
+    try{snapshot.hse=await resumoHseSemanal({client,tenantId:req.tenantId,projetoId:project.id,inicio,fim,config:req.weeklyHseConfig,incidentesDisponiveis:req.weeklyIncidentAccess,allQuery,getQuery});await client.query('RELEASE SAVEPOINT hse_semanal');}
+    catch(error){await client.query('ROLLBACK TO SAVEPOINT hse_semanal');await client.query('RELEASE SAVEPOINT hse_semanal');snapshot.hse=null;snapshot.hse_aviso='Informações HSE indisponíveis para este relatório.';console.warn('[relatório semanal] Consolidação HSE indisponível:',error.code || error.message);}
+    snapshot.revisao_hse=createHash('sha256').update(JSON.stringify({hse:snapshot.hse,aviso:snapshot.hse_aviso || null})).digest('hex');
+  }
+  const {hse,hse_aviso,revisao_hse,...fontesGerais}=snapshot;
+  snapshot.revisao_atividades = createHash('sha256').update(JSON.stringify(fontesGerais)).digest('hex');
   return snapshot;
   }, undefined, undefined, { readOnlySnapshot:true });
 }
@@ -97,7 +113,9 @@ async function readSnapshot(req,item) {
 }
 async function report(req) { return readSnapshot(req,await getQuery('SELECT * FROM relatorios_semanais WHERE id=? AND tenant_id=? AND projeto_id=?', [req.params.id, req.tenantId, req.params.projetoId])); }
 const withoutImages = data => ({ ...data, logos_empresas:(data.logos_empresas||[]).map(({imagem,...logo})=>logo), fotos: data.fotos.map(({ imagem, ...photo }) => ({...photo, tem_imagem: !!imagem})) });
-const visibleReport = (data,req) => ({ ...withoutImages(data), suprimentos:hasPermission(req.usuario,PERMISSIONS.REQUISICAO_VIEW) ? (data.suprimentos ?? null) : null });
+const redactHse=(data,req)=>{const result={...data};if(!req.weeklyHseAccess){delete result.hse;delete result.hse_aviso;delete result.revisao_hse;}else if(result.hse && !req.weeklyIncidentAccess && result.hse.inclui_incidentes!==false){result.hse={...result.hse,incidentes:null,acidentes:null,ambientais:null};delete result.revisao_hse;}return result;};
+const visibleReport = (data,req) => redactHse({...withoutImages(data),suprimentos:hasPermission(req.usuario,PERMISSIONS.REQUISICAO_VIEW)?(data.suprimentos ?? null):null},req);
+const preservarHseRestrito=(basis,original,req)=>{if(!req.weeklyHseAccess || (original.hse && original.hse.inclui_incidentes!==false && !req.weeklyIncidentAccess)){basis.hse=original.hse;basis.hse_aviso=original.hse_aviso;basis.revisao_hse=original.revisao_hse;}};
 function restoreSavedSources(fresh, saved) {
   restoreSavedActivities(fresh, saved);
   restorePhotos(fresh, saved);
@@ -121,12 +139,13 @@ const fail = (res, error) => {
   res.status(500).json({ erro: 'Não foi possível processar o relatório semanal.' });
 };
 function sourcesChanged(draft, basis, res) {
-  if (!draft.revisao_atividades || draft.revisao_atividades === basis.revisao_atividades) return false;
+  const hseChanged=draft.revisao_hse && basis.revisao_hse && draft.revisao_hse!==basis.revisao_hse;
+  if ((!draft.revisao_atividades || draft.revisao_atividades === basis.revisao_atividades) && !hseChanged) return false;
   res.status(409).json({erro:'As fontes do relatório mudaram. Prepare o relatório ou atualize as fontes novamente para revisar os valores.'});
   return true;
 }
 router.get('/projeto/:projetoId', async (req,res) => { try { if (!await projectAccess(req,res)) return; res.json(await allQuery('SELECT id,inicio,fim,criado_em,atualizado_em FROM relatorios_semanais WHERE tenant_id=? AND projeto_id=? ORDER BY inicio DESC,id DESC', [req.tenantId,req.params.projetoId])); } catch(e){ fail(res,e); } });
-router.get('/projeto/:projetoId/fontes', async (req,res) => { try { const project=await projectAccess(req,res); if (!project) return; const {inicio,fim}=req.query; if (!validPeriod(inicio,fim)) return res.status(400).json({erro:'Escolha um período válido de até 31 dias.'}); res.json(await source(req,project,inicio,fim)); } catch(e){ fail(res,e); } });
+router.get('/projeto/:projetoId/fontes', async (req,res) => { try { const project=await projectAccess(req,res); if (!project) return; const {inicio,fim}=req.query; if (!validPeriod(inicio,fim)) return res.status(400).json({erro:'Escolha um período válido de até 31 dias.'}); res.json(redactHse(await source(req,project,inicio,fim),req)); } catch(e){ fail(res,e); } });
 router.get('/projeto/:projetoId/curva-s', async(req,res)=>{try{const project=await projectAccess(req,res);if(!project)return;const {corte}=req.query;if(!validPeriod(corte,corte))return res.status(400).json({erro:'Informe uma data de corte válida.'});res.json(await cutoffCurve(req,project.id,corte));}catch(e){fail(res,e);}});
 router.get('/projeto/:projetoId/fotos/:fotoId', async (req,res) => { try {
   if (!await projectAccess(req,res)) return;
@@ -158,7 +177,7 @@ router.post('/projeto/:projetoId/preview', async (req,res) => { try {
   const error=validateChoices(check); if(error) return res.status(400).json({erro:error});
   await prepareImages(req,snapshot);
   if(!hasPermission(req.usuario,PERMISSIONS.REQUISICAO_VIEW)) snapshot.suprimentos=null;
-  sendPdf(res, snapshot, 'inline; filename="previa-relatorio-semanal.pdf"');
+  sendPdf(res, redactHse(snapshot,req), 'inline; filename="previa-relatorio-semanal.pdf"');
 } catch(e){ fail(res,e); } });
 router.get('/projeto/:projetoId/:id', async (req,res) => { try { if (!await projectAccess(req,res)) return; const item=await report(req); if (!item) return res.status(404).json({erro:'Relatório não encontrado.'}); res.json({...item,conteudo:visibleReport(typeof item.conteudo==='string'?JSON.parse(item.conteudo):item.conteudo,req)}); } catch(e){ fail(res,e); } });
 router.post('/projeto/:projetoId', async (req,res) => { try {
@@ -172,6 +191,7 @@ router.post('/projeto/:projetoId', async (req,res) => { try {
   const fresh = await source(req,project,draft.inicio,draft.fim);
   if (sourcesChanged(draft,fresh,res)) return;
   const snapshot = mergeChoices(fresh,draft);
+  if (!req.weeklyIncidentAccess && snapshot.hse && snapshot.hse.inclui_incidentes!==false) snapshot.hse=redactHse(snapshot,req).hse;
   const error = validateChoices(snapshot);
   if (error) return res.status(400).json({erro:error});
   await prepareImages(req,snapshot);
@@ -190,6 +210,7 @@ router.put('/projeto/:projetoId/:id', async (req,res) => { try {
   if (sourcesChanged(draft,basis,res)) return;
   if (basis !== original) restoreSavedSources(basis,original);
   if (!hasPermission(req.usuario,PERMISSIONS.REQUISICAO_VIEW)) basis.suprimentos=original.suprimentos ?? null;
+  preservarHseRestrito(basis,original,req);
   if (draft.atualizar_curva) { basis.curva_s=await cutoffCurve(req,project.id,item.fim); basis.curva_s_historica_indisponivel=false; }
   const snapshot = mergeChoices(basis,draft);
   const error = validateChoices(snapshot);
@@ -206,6 +227,7 @@ router.post('/projeto/:projetoId/:id/atualizar', async (req,res) => { try {
   if (!item) return res.status(404).json({erro:'Relatório não encontrado.'});
   const fresh = await source(req,project,item.inicio,item.fim);
   restoreSavedSources(fresh,item.conteudo);
+  preservarHseRestrito(fresh,item.conteudo,req);
   const snapshot = mergeChoices(fresh,req.body?.atividades ? req.body : item.conteudo);
   const error = validatePhotoLimits(snapshot.fotos);
   if (error) return res.status(400).json({erro:error});
@@ -229,6 +251,6 @@ router.get('/projeto/:projetoId/:id/pdf', async (req,res) => { try {
   const data=typeof item.conteudo==='string'?JSON.parse(item.conteudo):item.conteudo;
   if (!hasPermission(req.usuario,PERMISSIONS.REQUISICAO_VIEW)) data.suprimentos=null;
   await prepareImages(req,data);
-  sendPdf(res, data, `attachment; filename="relatorio-semanal-${item.id}.pdf"`);
+  sendPdf(res, redactHse(data,req), `attachment; filename="relatorio-semanal-${item.id}.pdf"`);
 } catch(e){ fail(res,e); } });
 module.exports=router;

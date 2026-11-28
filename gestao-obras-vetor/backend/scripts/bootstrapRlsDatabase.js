@@ -11,12 +11,12 @@ const main = async () => {
   try {
     await client.query(`
       CREATE TABLE IF NOT EXISTS tenants (
-        id BIGSERIAL PRIMARY KEY, nome TEXT NOT NULL, slug TEXT UNIQUE, ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        id BIGSERIAL PRIMARY KEY, nome TEXT NOT NULL, slug TEXT UNIQUE, ativo INTEGER NOT NULL DEFAULT 1,
         criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE TABLE IF NOT EXISTS usuario_tenants (
         id BIGSERIAL PRIMARY KEY, usuario_id BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-        tenant_id BIGINT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE, ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        tenant_id BIGINT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE, ativo INTEGER NOT NULL DEFAULT 1,
         criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(), atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE(usuario_id, tenant_id)
       )

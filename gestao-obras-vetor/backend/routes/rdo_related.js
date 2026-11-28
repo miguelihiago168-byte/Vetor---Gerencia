@@ -142,7 +142,7 @@ router.get('/projeto/:projetoId/colaboradores', auth, async (req, res) => {
     await garantirTabelaMaoObraDireta();
 
     const usuariosSistema = await allQuery(`
-            SELECT DISTINCT TRIM(u.nome) AS nome, TRIM(COALESCE(h.funcao, u.funcao, '')) AS funcao,
+            SELECT DISTINCT u.id AS usuario_id, TRIM(u.nome) AS nome, TRIM(COALESCE(h.funcao, u.funcao, '')) AS funcao,
               TRIM(COALESCE(u.perfil, '')) AS perfil, 'usuario_sistema' AS origem, h.tipo
       FROM usuarios u
       INNER JOIN projeto_usuarios pu ON pu.usuario_id = u.id
@@ -157,7 +157,7 @@ router.get('/projeto/:projetoId/colaboradores', auth, async (req, res) => {
     let maoObraDireta = [];
     try {
       maoObraDireta = await allQuery(`
-         SELECT TRIM(m.nome) AS nome, TRIM(COALESCE(h.funcao, m.funcao, '')) AS funcao,
+         SELECT m.id AS mao_obra_direta_id, TRIM(m.nome) AS nome, TRIM(COALESCE(h.funcao, m.funcao, '')) AS funcao,
            '' AS perfil, 'mao_obra_direta' AS origem, COALESCE(h.tipo, 'Direta') AS tipo
         FROM mao_obra_direta m
         LEFT JOIN hse_classificacoes h ON h.tenant_id=m.tenant_id AND h.origem='mao_obra' AND h.pessoa_id=m.id
@@ -169,22 +169,7 @@ router.get('/projeto/:projetoId/colaboradores', auth, async (req, res) => {
       maoObraDireta = [];
     }
 
-    const mapaUnico = new Map();
-    [...usuariosSistema, ...maoObraDireta].forEach((item) => {
-      const nome = String(item.nome || '').trim();
-      const funcao = String(item.funcao || '').trim();
-      if (!nome) return;
-      const chave = `${nome.toLowerCase()}|${funcao.toLowerCase()}`;
-      if (!mapaUnico.has(chave)) {
-        mapaUnico.set(chave, { nome, funcao, origem: item.origem, perfil: item.perfil || null, tipo: item.tipo || null });
-      }
-    });
-
-    const lista = Array.from(mapaUnico.values()).sort((a, b) => {
-      const cmpNome = a.nome.localeCompare(b.nome, 'pt-BR');
-      if (cmpNome !== 0) return cmpNome;
-      return a.funcao.localeCompare(b.funcao, 'pt-BR');
-    });
+    const lista = require('../services/rdoIdentidadeCatalogo').catalogoPessoas([...usuariosSistema, ...maoObraDireta]);
 
     res.json(lista);
   } catch (err) {

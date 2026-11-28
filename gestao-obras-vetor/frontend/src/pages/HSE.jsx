@@ -1,18 +1,39 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, CalendarDays, Pencil, Plus, Search, Users, X } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { useDialog } from '../context/DialogContext';
 import api from '../services/api';
 import HSEPlanejamento from './HSEPlanejamento';
+import HSEFundacao from './HSEFundacao';
+import HSERiscos from './HSERiscos';
+import HSEOperacional from './HSEOperacional';
+import HSEOperacionalDashboard from './HSEOperacionalDashboard';
+import HSERelatorios from './HSERelatorios';
+import HSESaudeOnly from './HSESaudeOnly';
+import HSETreinamentos from './HSETreinamentos';
+import HSEWorkspaceHeader from '../components/HSEWorkspace';
+import { hseSections } from '../components/hseNavigation';
 import './HSE.css';
+import './HSEWorkspace.css';
 
 const emptyPerson = { nome: '', funcao: '', tipo: 'Direta' };
+const today = () => new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 export default function HSE() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { projetoId } = useParams();
+  const [access,setAccess]=useState(projetoId ? null : {view:true,legacy:true,manage:true});
+  const [accessError,setAccessError]=useState('');
   const [data, setData] = useState({ pessoas: [], funcoes: [] });
-  const [tab, setTab] = useState(() => ['pessoas','funcoes','planejamento'].includes(searchParams.get('aba')) ? searchParams.get('aba') : 'pessoas');
+  const [alertTarget,setAlertTarget] = useState(null);
+  const [riskProposal,setRiskProposal] = useState(null);
+  const [actionProposal,setActionProposal] = useState(null);
+  const [periodStart,setPeriodStart] = useState(() => today().slice(0,8)+'01');
+  const [periodEnd,setPeriodEnd] = useState(today);
+  const [tab, setTab] = useState(() => hseSections.some(section=>section.id===searchParams.get('aba')) ? searchParams.get('aba') : projetoId ? 'visao' : 'pessoas');
+  const navigateTab = (next, registro) => { setTab(next); if (projetoId) setSearchParams(registro ? {aba:next,registro:String(registro)} : {aba:next}); };
+  useEffect(() => { const aba=searchParams.get('aba'); setTab(hseSections.some(section=>section.id===aba) ? aba : projetoId ? 'visao' : 'pessoas'); },[searchParams,projetoId]);
   const [form, setForm] = useState(emptyPerson);
   const [editing, setEditing] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -24,10 +45,15 @@ export default function HSE() {
   const [loading, setLoading] = useState(true);
   const { confirm } = useDialog();
 
-  const load = async () => setData((await api.get('/hse/mao-de-obra')).data);
+  useEffect(()=>{let live=true;if(!projetoId){setAccess({view:true,legacy:true,manage:true});return()=>{live=false;};}setAccess(null);setAccessError('');api.get(`/hse/fundacao/${projetoId}/acesso`).then(r=>{if(live)setAccess(r.data);}).catch(()=>{if(live)setAccessError('Não foi possível verificar o acesso HSE à obra.');});return()=>{live=false;};},[projetoId]);
+  useEffect(()=>{const refresh=()=>{if(projetoId)api.get(`/hse/fundacao/${projetoId}/acesso`).then(r=>setAccess(r.data)).catch(()=>{});};window.addEventListener('hse-access-changed',refresh);return()=>window.removeEventListener('hse-access-changed',refresh);},[projetoId]);
+  useEffect(()=>{if(projetoId && access && ((!access.dds && tab==='dds') || (!access.pt && tab==='pt') || (!access.treinamentos && tab==='treinamentos') || (!access.equipamentos && tab==='equipamentos') || (!access.incidentes && tab==='incidentes') || (!access.ambiente && tab==='ambiente')))navigateTab('visao');},[access,projetoId,tab]);
+  useEffect(()=>{if(projetoId && access && !access.legacy && (['pessoas','funcoes'].includes(tab) || (tab==='planejamento' && !access.manage))) navigateTab('visao');},[access,projetoId,tab]);
+  const load = async () => setData((await api.get(!projetoId || access?.legacy ? '/hse/mao-de-obra' : `/hse/fundacao/${projetoId}/pessoas`)).data);
   useEffect(() => {
-    load().catch(() => setError('Não foi possível carregar a mão de obra.')).finally(() => setLoading(false));
-  }, []);
+    if (projetoId && !access?.view) return;
+    setLoading(true);load().catch(() => setError('Não foi possível carregar a mão de obra.')).finally(() => setLoading(false));
+  }, [projetoId,access]);
 
   const work = async action => {
     setBusy(true);
@@ -79,18 +105,34 @@ export default function HSE() {
   const roles = useMemo(() => [...new Set([...data.funcoes.map(item => item.nome), ...data.pessoas.map(item => item.funcao)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [data]);
   const people = data.pessoas.filter(item => `${item.nome} ${item.funcao} ${item.tipo || ''}`.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR')));
 
+  if (projetoId && !access) return <><Navbar/><main className="hse-page"><p role={accessError ? 'alert' : 'status'}>{accessError || 'Verificando acesso HSE…'}</p></main></>;
+  if (projetoId && access?.health && !access?.view) return <HSESaudeOnly projetoId={projetoId}/>;
+  if (projetoId && !access?.view) return <><Navbar/><main className="hse-page"><p role="alert">Sem permissão HSE para esta obra.</p></main></>;
+
   return <><Navbar /><main className="hse-page">
-    <header className="hse-header"><div><p>HSE</p><h1>Mão de obra</h1><span>Gerencie as pessoas, funções e classificações da empresa.</span></div>
-      {tab === 'pessoas' && !showForm && <button className="hse-button hse-button-primary" type="button" onClick={() => { setEditing(null); setForm(emptyPerson); setShowForm(true); }}><Plus size={17} /> Cadastrar pessoa</button>}
-    </header>
+    <HSEWorkspaceHeader projetoId={projetoId} tab={tab} access={access} onNavigate={navigateTab}>
+      {access?.legacy && tab === 'pessoas' && !showForm && <button className="hse-button hse-button-primary" type="button" onClick={() => { setEditing(null); setForm(emptyPerson); setShowForm(true); }}><Plus size={17} /> Cadastrar pessoa</button>}
+    </HSEWorkspaceHeader>
     {error && <div className="hse-message hse-message-error" role="alert">{error}</div>}
     {notice && <div className="hse-message hse-message-success" role="status">{notice}</div>}
-    <nav className="hse-tabs" aria-label="Seções de mão de obra">
-      <button className={tab === 'pessoas' ? 'active' : ''} type="button" aria-current={tab === 'pessoas' ? 'page' : undefined} onClick={() => setTab('pessoas')}><Users size={17} /> Pessoas</button>
-      <button className={tab === 'funcoes' ? 'active' : ''} type="button" aria-current={tab === 'funcoes' ? 'page' : undefined} onClick={() => setTab('funcoes')}><Briefcase size={17} /> Funções</button>
-      <button className={tab === 'planejamento' ? 'active' : ''} type="button" aria-current={tab === 'planejamento' ? 'page' : undefined} onClick={() => setTab('planejamento')}><CalendarDays size={17} /> Planejamento</button>
-    </nav>
-    {tab === 'pessoas' && <>
+    {!projetoId && <nav className="hse-tabs" aria-label="Seções de mão de obra">
+      {projetoId && <button className={tab === 'visao' ? 'active' : ''} type="button" onClick={() => setTab('visao')}>Visão geral</button>}
+      {projetoId && <button className={tab === 'riscos' ? 'active' : ''} type="button" onClick={() => {setTab('riscos');}}>Gestão de riscos</button>}
+      {projetoId && <button className={tab === 'apr' ? 'active' : ''} type="button" onClick={() => {setTab('apr');}}>APR</button>}
+      {projetoId && <button className={tab === 'inspecoes' ? 'active' : ''} type="button" onClick={() => {setTab('inspecoes');}}>Inspeções</button>}
+      {projetoId && <button className={tab === 'acoes' ? 'active' : ''} type="button" onClick={() => {setTab('acoes');}}>Observações e ações</button>}
+      {projetoId && <button className={tab === 'relatorios' ? 'active' : ''} type="button" onClick={() => setTab('relatorios')}>Relatórios</button>}
+      {access?.legacy && <button className={tab === 'pessoas' ? 'active' : ''} type="button" aria-current={tab === 'pessoas' ? 'page' : undefined} onClick={() => setTab('pessoas')}><Users size={17} /> Pessoas</button>}
+      {access?.legacy && <button className={tab === 'funcoes' ? 'active' : ''} type="button" aria-current={tab === 'funcoes' ? 'page' : undefined} onClick={() => setTab('funcoes')}><Briefcase size={17} /> Funções</button>}
+      {(access?.legacy || access?.manage) && <button className={tab === 'planejamento' ? 'active' : ''} type="button" aria-current={tab === 'planejamento' ? 'page' : undefined} onClick={() => setTab('planejamento')}><CalendarDays size={17} /> Planejamento</button>}
+      {projetoId && <button className={tab === 'configuracoes' ? 'active' : ''} type="button" onClick={() => setTab('configuracoes')}>Configurações</button>}
+    </nav>}
+    {projetoId && ['visao','configuracoes'].includes(tab) && <HSEFundacao projetoId={projetoId} section={tab} pessoas={data.pessoas} access={access} start={periodStart} setStart={setPeriodStart} end={periodEnd} setEnd={setPeriodEnd} onConfigure={()=>navigateTab('configuracoes')} alertTarget={alertTarget} onOpenAlert={alert=>{setAlertTarget(alert);navigateTab('configuracoes');}}>{tab==='visao' && <HSEOperacionalDashboard projetoId={projetoId} inicio={periodStart} fim={periodEnd} canSeeIncidentes={!!access?.incidentes} onNavigate={navigateTab}/>}</HSEFundacao>}
+    {projetoId && tab === 'riscos' && <HSERiscos projetoId={projetoId} proposal={riskProposal} onProposalConsumed={()=>setRiskProposal(null)} onCreateAction={proposal=>{setActionProposal(proposal);navigateTab('acoes');}}/>}
+    {projetoId && ['apr','inspecoes','acoes','dds','pt','equipamentos','incidentes','ambiente'].includes(tab) && <HSEOperacional projetoId={projetoId} section={tab} actionProposal={actionProposal} onActionProposalConsumed={()=>setActionProposal(null)} onProposeRisk={proposal=>{setRiskProposal(proposal);navigateTab('riscos');}}/>}
+    {projetoId && tab==='relatorios' && <HSERelatorios projetoId={projetoId} ddsEnabled={!!access?.dds} ptEnabled={!!access?.pt} equipamentosEnabled={!!access?.equipamentos} incidentesEnabled={!!access?.incidentes} ambienteEnabled={!!access?.ambiente}/>}
+    {projetoId && tab==='treinamentos' && access?.treinamentos && <HSETreinamentos projetoId={projetoId} access={access} onConfigure={()=>navigateTab('configuracoes')}/>}
+    {access?.legacy && tab === 'pessoas' && <>
       {showForm && <section className="hse-card hse-form-card"><div className="hse-card-heading"><div><h2>{editing ? 'Editar pessoa' : 'Cadastrar pessoa'}</h2><p>Informe a função e a classificação usadas nas obras.</p></div><button className="hse-icon-button" type="button" onClick={closeForm} aria-label="Fechar formulário"><X size={19}/></button></div>
         <form onSubmit={save}><div className="hse-form-grid">
           <label>Nome<input value={form.nome} disabled={editing?.origem === 'usuario'} onChange={e => setForm({ ...form, nome: e.target.value })} required maxLength={200} /></label>
@@ -107,10 +149,10 @@ export default function HSE() {
         </tbody></table></div>
       </section>
     </>}
-    {tab === 'funcoes' && <section className="hse-card hse-roles"><div className="hse-card-heading"><div><h2>Funções</h2><p>Cadastre funções para usar na mão de obra.</p></div></div>
+    {access?.legacy && tab === 'funcoes' && <section className="hse-card hse-roles"><div className="hse-card-heading"><div><h2>Funções</h2><p>Cadastre funções para usar na mão de obra.</p></div></div>
       <form className="hse-role-form" onSubmit={addRole}><label>Nome da função<input value={newRole} onChange={e => setNewRole(e.target.value)} required maxLength={150} placeholder="Ex.: Eletricista" /></label><button className="hse-button hse-button-primary" disabled={busy}><Plus size={17} /> Cadastrar função</button></form>
       <h3>Funções cadastradas</h3>{data.funcoes.length ? <ul className="hse-role-list">{data.funcoes.map(role => <li key={role.id}>{role.nome}</li>)}</ul> : <p className="hse-hint">Nenhuma função cadastrada.</p>}
     </section>}
-    {tab === 'planejamento' && <HSEPlanejamento roles={roles} />}
+    {(access?.legacy || access?.manage) && tab === 'planejamento' && <HSEPlanejamento roles={roles} />}
   </main></>;
 }

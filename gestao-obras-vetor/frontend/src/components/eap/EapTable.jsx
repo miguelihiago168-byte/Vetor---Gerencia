@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, History, Pencil, Plus, Search, SlidersHorizontal, Trash2, X, Layers, Circle, Timer, CheckCircle2, ListTree, ShieldCheck } from 'lucide-react';
 import Button, { IconButton } from '../ui/Button';
 import { activityCounts, activityLabel, activityWeight, buildHierarchy, formatDate, formatNumber, formatCurrency, measurementSummary, STATUS_LABELS, visibleActivities } from './eapUtils';
@@ -8,6 +8,8 @@ import './EapWorkspace.css';
 
 export default function EapTable({ activities, editor, onDelete, readOnly = false, fiqs, projetoId }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const openedFromLink = useRef('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [expanded, setExpanded] = useState(new Set());
@@ -60,6 +62,7 @@ export default function EapTable({ activities, editor, onDelete, readOnly = fals
     editor.begin(activity, parentId);
     setTab(nextTab); setDrawer(showDrawer || window.matchMedia('(max-width: 900px)').matches);
   };
+  useEffect(()=>{const target=new URLSearchParams(location.search).get('atividade'),key=`${projetoId}:${target}`;if(!target || readOnly || openedFromLink.current===key)return;const activity=activities.find(a=>String(a.id)===target);if(activity){openedFromLink.current=key;start(activity,'',true);}},[location.search,projetoId,activities,readOnly]);
   const toggle = (id) => setExpanded((previous) => {
     const next = new Set(previous);
     next.has(String(id)) ? next.delete(String(id)) : next.add(String(id));

@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const regras=require('../services/hseRiscos');
+const m=regras.metodologia(regras.padrao);
+assert.deepEqual(regras.calcular(m,5,5),{probabilidade:5,severidade:5,valor:25,classificacao:'Crítico',nivel:'critico'});
+assert.equal(regras.calcular(m,2,2).classificacao,'Baixo');
+assert.equal(regras.calcular(m,3,3).classificacao,'Moderado');
+assert.equal(regras.calcular(m,4,4).classificacao,'Alto');
+assert.throws(()=>regras.calcular(m,6,1));
+assert.throws(()=>regras.metodologia({...m,faixas:[{ate:9,nome:'Baixo'}]}));
+assert.throws(()=>regras.metodologia({...m,faixas:[{ate:9,nome:'Baixo'},{ate:8,nome:'Alto'}]}));
+const custom=regras.metodologia({nome:'Personalizada',metodo:'tabela',probabilidade:['A','B'],severidade:['C','D'],tabela:[[1,7],[4,12]],faixas:[{ate:4,nome:'Tolerável',nivel:'baixo'},{ate:12,nome:'Urgente',nivel:'critico'}]});
+assert.equal(regras.calcular(custom,1,2).classificacao,'Urgente');assert.equal(regras.calcular(custom,1,2).nivel,'critico');
+const dados={atividade:'Montagem',perigos:[{perigo:'Borda',evento:'Contato',consequencia:'Corte',inicial:{probabilidade:3,severidade:2},controles:[{tipo:'epi',descricao:'Luvas'}]}]};
+assert.equal(regras.avaliar(dados,m).perigos[0].inicial.valor,6);
+assert.equal(regras.avaliar(dados,m).perigos[0].residual_verificado,null);
+assert.throws(()=>regras.avaliar({...dados,perigos:[{...dados.perigos[0],residual_verificado:{probabilidade:1,severidade:1}}]},m));
+assert.throws(()=>regras.avaliar({...dados,perigos:[{...dados.perigos[0],evento:''}]},m));
+console.log('Regras de risco: escalas, classificações e verificação residual validadas.');

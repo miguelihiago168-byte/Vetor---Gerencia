@@ -90,6 +90,16 @@ function createWeeklyReportPdf(report) {
     const ticks=[...new Set([0,Math.floor((series.length-1)/3),Math.floor((series.length-1)*2/3),series.length-1])];ticks.forEach(i=>text(BR(series[i].data),Math.max(left,Math.min(left+width-68,px(series[i])-34)),y+h+8,68,7.5,false,COLORS.muted,{align:'center'}));
     const latest=series.at(-1);text(`Planejado: ${Number(latest.planejado).toFixed(2).replace('.',',')}%`,x,y+h+30,w/2,9,true,COLORS.blue);text(`Realizado: ${Number(latest.real).toFixed(2).replace('.',',')}%`,x+w/2,y+h+30,w/2,9,true,COLORS.green);cursor=y+h+55;
   }
+  if(report.hse || report.hse_aviso){
+    section('Saúde, segurança e meio ambiente', 'Indicadores registrados na obra no intervalo selecionado', 65);
+    if(!report.hse)paragraph(report.hse_aviso || 'Informações HSE indisponíveis.');
+    else {
+      const h=report.hse,valor=x=>x==null?'Sem dados':typeof x==='number'?x.toLocaleString('pt-BR',{maximumFractionDigits:2}):String(x);
+      table(['Indicador','Resultado'],[['Horas-homem',valor(h.horas_homem)],['Efetivo presente médio',valor(h.efetivo_medio)],['DDS registrados',valor(h.dds)],['Inspeções concluídas registradas',valor(h.inspecoes)],['Incidentes registrados',valor(h.incidentes)],['Acidentes registrados',valor(h.acidentes)],['Ações pendentes na data final',valor(h.acoes_pendentes)],['Riscos críticos na data final',valor(h.riscos_criticos)],['Ocorrências ambientais',valor(h.ambientais)]],[.72,.28],[1]);
+      paragraph(`Horas-homem: ${h.dias_horas_com_dados} de ${h.dias_periodo} dias com dados completos. Contagens refletem registros; sua ausência não comprova ausência de eventos. Sem dados também indica funcionalidade não habilitada.`);
+      if(h.riscos_historico_indisponivel)paragraph(`Histórico incompleto em ${h.riscos_historico_indisponivel} avaliação(ões) de risco; o total pode usar versão anterior.`);
+    }
+  }
   section('Acompanhamento de suprimentos');
   if(report.suprimentos == null)paragraph('Informações de suprimentos indisponíveis para este relatório ou perfil.');
   else if(!report.suprimentos.length)paragraph('Nenhum suprimento disponível neste relatório.');

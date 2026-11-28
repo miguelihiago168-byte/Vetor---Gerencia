@@ -1,0 +1,16 @@
+.hse-foundation h2 { margin-top:0; font-size:20px; }
+.hse-foundation p, .hse-foundation small { color:var(--text-secondary); }
+.hse-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin-bottom:20px; }
+.hse-metrics h3 { margin:0 0 14px; font-size:16px; }
+.hse-metrics p { margin:8px 0; }
+.hse-chart { width:100%; height:300px; }
+.hse-checks { display:flex; flex-wrap:wrap; gap:16px; margin:18px 0; }
+.hse-checks label { display:flex; align-items:center; gap:7px; }
+.hse-foundation form + .hse-table-wrap { margin-top:20px; }
+.hse-details-group { margin: 0 0 20px; }
+.hse-details-group > summary { padding: 16px 20px; margin-bottom: 16px; background: var(--surface-card, #fff); border: 1px solid var(--border-default); border-radius: 12px; font-weight: 700; cursor: pointer; }
+.hse-settings-group { margin-bottom:12px; }
+.hse-settings-group > summary { padding:18px 22px; background:var(--card-bg); border:1px solid var(--border-default); border-radius:12px; font-weight:700; cursor:pointer; }
+.hse-settings-group[open] > summary { margin-bottom:12px; color:var(--text-primary); }
+@media (max-width: 1250px) { .hse-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 720px) { .hse-metrics { grid-template-columns:1fr; } }

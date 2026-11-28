@@ -72,3 +72,4 @@
 .hse-month-curve { margin-top:30px; }
 .hse-month-curve h3 { font-size:17px; }
 .hse-period-summary { cursor:pointer; padding:14px 18px; border:1px solid var(--border-default); border-radius:9px; color:var(--text-primary); font-weight:650; }
+.hse-risk-high { color: #a92e26; font-weight: 700; }

@@ -22,7 +22,7 @@ mock('../config/database',{
   }
 });
 mock('../middleware/auth',{auth:(req,_res,next)=>{req.tenantId=7;req.usuario={id:9};next();}});
-mock('../middleware/rbac',{PERMISSIONS:{HSE_MANAGE:'hse.manage'},requirePermission:()=> (_req,_res,next)=>next(),assertProjectAccess:async (_req,res,id)=>{if(id===1)return true;res.status(403).end();return false;}});
+mock('../middleware/rbac',{PERMISSIONS:{HSE_MANAGE:'hse.manage'},hasPermission:()=>true,requirePermission:()=> (_req,_res,next)=>next(),assertProjectAccess:async (_req,res,id)=>{if(id===1)return true;res.status(403).end();return false;}});
 const app=express(); app.use(express.json()); app.use('/hse',require('../routes/hse'));
 const server=app.listen(0,'127.0.0.1',async()=>{
   try {

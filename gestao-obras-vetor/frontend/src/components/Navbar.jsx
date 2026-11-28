@@ -7,6 +7,7 @@ import {
   getRDOs, getRNCs, getRequisicoesBadges, getMensagensNaoLidasCount,
   getNotificacoes, marcarNotificacaoLida, marcarTodasNotificacoesLidas
 } from '../services/api';
+import api from '../services/api';
 import { useDialog } from '../context/DialogContext';
 import './AccountSettings.css';
 import MeetingReminderNotice from './agenda/MeetingReminderNotice';
@@ -42,6 +43,8 @@ function Navbar() {
 
   const isProjectContext = Boolean(projetoIdAtual);
   const projetoId = isProjectContext ? projetoIdAtual : null;
+  const [hseAccess,setHseAccess]=useState(null);
+  useEffect(()=>{let active=true;setHseAccess(null);const refresh=()=>{if(projetoId)api.get(`/hse/fundacao/${projetoId}/acesso`).then(r=>{if(active)setHseAccess(r.data);}).catch(()=>{});};refresh();window.addEventListener('hse-access-changed',refresh);return()=>{active=false;window.removeEventListener('hse-access-changed',refresh);};},[projetoId,usuario?.tenant_id]);
 
   const [pendRequisicoes, setPendRequisicoes] = useState(0);
   const [supplyCounts, setSupplyCounts] = useState({});
@@ -446,7 +449,7 @@ function Navbar() {
     try { sessionStorage.setItem('vetor_sidebar_collapsed', String(sidebarCollapsed)); } catch (_) { /* armazenamento opcional */ }
     return () => document.body.classList.remove('has-app-sidebar', 'app-sidebar-collapsed');
   }, [sidebarCollapsed]);
-  const renderMainLinks = () => <SidebarLinks projetoId={projetoId} perfil={perfil} isGestor={isGestor} counts={{ supply: pendRequisicoes, status: supplyCounts, rdos: pendRdos, rnc: pendRnc, messages: pendMensagens }} onNavigate={handleMenuNavigation} collapsed={!isMobileViewport && sidebarCollapsed} onExpand={() => setSidebarCollapsed(false)} />;
+  const renderMainLinks = () => <SidebarLinks projetoId={projetoId} perfil={perfil} isGestor={isGestor} hseAccess={hseAccess} counts={{ supply: pendRequisicoes, status: supplyCounts, rdos: pendRdos, rnc: pendRnc, messages: pendMensagens }} onNavigate={handleMenuNavigation} collapsed={!isMobileViewport && sidebarCollapsed} onExpand={() => setSidebarCollapsed(false)} />;
 
   return (
     <nav className="navbar">

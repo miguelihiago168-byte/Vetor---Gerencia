@@ -1,0 +1,90 @@
+// Isolated PostgreSQL TEMP tables; ROLLBACK discards every write.
+const assert=require('node:assert/strict');
+const express=require('express');
+require('dotenv').config({path:process.env.HSE_TEST_ENV || require('node:path').join(__dirname,'../.env')});
+if (process.env.DB_HOST && !['localhost','127.0.0.1','::1'].includes(process.env.DB_HOST)) throw new Error('Este teste requer PostgreSQL local.');
+const database=require('../config/database');
+const migration=require('../scripts/migrations/000039_hse_fundacao');
+const mock=(name,exports)=>{require.cache[require.resolve(name)]={id:require.resolve(name),filename:require.resolve(name),loaded:true,exports};};
+(async()=>{
+  const client=await database.pool.connect(); let server;
+  try {
+    await client.query('BEGIN');
+    await client.query(`CREATE TEMP TABLE usuarios (id BIGINT PRIMARY KEY,nome TEXT,ativo INT,funcao TEXT,deletado_em TIMESTAMPTZ);
+      CREATE TEMP TABLE usuario_tenants (usuario_id BIGINT,tenant_id BIGINT,ativo INT);
+      CREATE TEMP TABLE projeto_usuarios (usuario_id BIGINT,tenant_id BIGINT,projeto_id BIGINT);
+      CREATE TEMP TABLE projetos (id BIGINT NOT NULL,tenant_id BIGINT NOT NULL,nome TEXT,cidade TEXT,empresa_executante TEXT,data_inicio DATE,prazo_termino DATE,UNIQUE(tenant_id,id));
+      CREATE TEMP TABLE mao_obra_direta (id BIGINT,tenant_id BIGINT,projeto_id BIGINT,nome TEXT,funcao TEXT,ativo INT);
+      CREATE TEMP TABLE hse_classificacoes (tenant_id BIGINT,origem TEXT,pessoa_id BIGINT,funcao TEXT,tipo TEXT);
+      CREATE TEMP TABLE hse_previsoes (id BIGINT,tenant_id BIGINT,projeto_id BIGINT,funcao TEXT,empresa TEXT,quantidade INT,inicio DATE,fim DATE,ativa BOOLEAN,criado_por BIGINT,criado_em TIMESTAMPTZ);
+      CREATE TEMP TABLE rdos (id BIGINT,tenant_id BIGINT,projeto_id BIGINT,data_relatorio DATE,status TEXT,mao_obra_detalhada JSONB,intervalo_almoco_inicio TEXT,intervalo_almoco_fim TEXT);
+      INSERT INTO usuarios (id,nome,ativo) VALUES (1,'Ana',1),(2,'Validador',1),(3,'Profissional de saude',1); INSERT INTO usuario_tenants VALUES (1,7,1),(2,7,1),(3,7,1);
+      INSERT INTO projeto_usuarios VALUES (1,7,10),(2,7,10),(3,7,10);
+      INSERT INTO projetos (id,tenant_id,nome) VALUES (10,7,'Obra A'),(20,7,'Obra B');`);
+    await migration.up({run:sql=>client.query(sql.replace(/^CREATE TABLE /,'CREATE TEMP TABLE '))});
+    await require('../scripts/migrations/000048_hse_treinamentos_saude').up({run:sql=>client.query(sql)});
+    const allQuery=async(sql,args=[]) => (await client.query(database.translateQuery(sql),args)).rows;
+    mock('../config/database',{...database,allQuery,getQuery:async(sql,args)=>(await allQuery(sql,args))[0] || null,withClient:async fn=>fn(client)});
+    mock('../middleware/auth',{auth:(req,_res,next)=>{req.tenantId=7;req.usuario={id:Number(req.get('x-user') || 1),perfil:req.get('x-role') || 'Gestor Geral'};next();}});
+    const allowed=(req,permission)=>['Gestor Geral','Gestor da Obra','ADM'].includes(req.usuario.perfil) || (['hse.view','hse.manage'].includes(permission) && req.usuario.perfil==='Gestor da Qualidade');
+    mock('../middleware/rbac',{PERMISSIONS:{HSE_VIEW:'hse.view',HSE_MANAGE:'hse.manage',HSE_FOUNDATION_MANAGE:'hse.foundation.manage',HSE_AUDIT_VIEW:'hse.audit.view',HSE_DOCUMENTS_VIEW:'hse.documents.view'},hasPermission:(usuario,permission)=>allowed({usuario},permission),requirePermission:permission=>(req,res,next)=>allowed(req,permission) ? next() : res.status(403).json({erro:'Sem permissao'}),assertProjectAccess:async(_req,res,id)=>{if(id===10)return true;res.status(403).json({erro:'Sem acesso'});return false;}});
+    const app=express(); app.use(express.json()); app.use('/hse',require('../routes/hse_fundacao'));
+    await new Promise(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});
+    const base=`http://127.0.0.1:${server.address().port}/hse`;
+    const request=(path,{method='GET',body,role,user}={})=>fetch(base+path,{method,headers:{'Content-Type':'application/json',...(role?{'x-role':role}:{}),...(user?{'x-user':String(user)}:{})},body:body ? JSON.stringify(body):undefined});
+    let response=await request('/20/configuracao'); assert.equal(response.status,403);
+    response=await request('/10/configuracao',{method:'PUT',role:'Gestor da Qualidade',body:{segmento:'Solar',alerta_dias:30,meta_conformidade:95}}); assert.equal(response.status,403);
+    response=await request('/10/configuracao',{method:'PUT',body:{segmento:'Solar',alerta_dias:30,meta_conformidade:95,validadores:[2],autorizados_saude:[3]}}); assert.equal(response.status,200);
+    response=await request('/10/acesso',{user:2,role:'Almoxarife'}); assert.equal((await response.json()).view,true);
+    response=await request('/10/pessoas',{user:2,role:'Almoxarife'}); assert.equal(response.status,200); assert.ok((await response.json()).pessoas.length>=3);
+    response=await request('/10/acesso',{user:3,role:'Almoxarife'}); { const access=await response.json(); assert.equal(access.view,false); assert.equal(access.health,true); }
+    response=await request('/10/configuracao',{user:3,role:'Almoxarife'}); assert.equal(response.status,403);
+    response=await request('/10/vinculos',{method:'POST',body:{origem:'usuario',pessoa_id:1,funcao:'Montador',inicio:'2020-01-01'}}); assert.equal(response.status,201); const vinculo=(await response.json()).id;
+    response=await request('/10/vinculos',{method:'POST',body:{origem:'usuario',pessoa_id:1,funcao:'Montador',inicio:'2020-01-01'}}); assert.equal(response.status,409);
+    response=await request('/10/saude/aptidoes'); assert.equal(response.status,403);
+    response=await request('/10/saude/aptidoes',{method:'POST',user:3,role:'Almoxarife',body:{vinculo_id:vinculo,situacao:'apto',diagnostico:'privado'}}); assert.equal(response.status,400);
+    response=await request('/10/saude/aptidoes',{method:'POST',user:3,role:'Almoxarife',body:{vinculo_id:vinculo,situacao:'apto',validade:'2099-01-01'}}); assert.equal(response.status,201);
+    response=await request('/10/saude/aptidoes',{method:'POST',user:3,role:'Almoxarife',body:{vinculo_id:vinculo,situacao:'restrito',restricao_operacional:'altura'}}); assert.equal(response.status,201);
+    response=await request('/10/saude/aptidoes',{user:3,role:'Almoxarife'});{const health=await response.json();assert.equal(health[0].restricao_operacional,'altura');assert.equal(health[0].verificado_por_nome,'Profissional de saude');}
+    response=await request('/10/saude/aptidoes',{method:'POST',user:3,role:'Almoxarife',body:{vinculo_id:vinculo,situacao:'restrito',restricao_operacional:'texto clínico livre'}}); assert.equal(response.status,400);
+    response=await request('/10/saude/aptidoes',{user:3,role:'Almoxarife'}); assert.equal(response.status,200); assert.equal((await response.json())[0].situacao,'restrito');
+    response=await request('/10/saude/vinculos',{user:3,role:'Almoxarife'}); assert.equal(response.status,200); assert.equal((await response.json()).length,1);
+    response=await request('/10/requisitos',{method:'POST',body:{nome:'Integração',validade_obrigatoria:true,anexo_obrigatorio:true,aprovacao_obrigatoria:true}}); assert.equal(response.status,201); const requisito=(await response.json()).id;
+    response=await request('/10/avaliacoes',{method:'POST',body:{vinculo_id:vinculo,requisito_id:requisito,estado:'aprovado',validade:'2099-01-01'}}); assert.equal(response.status,403);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,body:{vinculo_id:vinculo,requisito_id:requisito,estado:'aprovado',validade:'2099-01-01'}}); assert.equal(response.status,400);
+    const form=new FormData(); form.append('vinculo_id',vinculo); form.append('requisito_id',requisito); form.append('arquivo',new Blob(['%PDF-1.4\nexample'],{type:'application/pdf'}),'evidencia.pdf');
+    response=await fetch(base+'/10/documentos',{method:'POST',body:form}); assert.equal(response.status,201); const documento=(await response.json()).id;
+    response=await request(`/10/documentos/${documento}`); assert.equal(response.status,200); assert.match(response.headers.get('content-disposition'),/^attachment/); assert.equal(await response.text(),'%PDF-1.4\nexample');
+    response=await request(`/20/documentos/${documento}`); assert.equal(response.status,403);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,body:{vinculo_id:vinculo,requisito_id:requisito,documento_id:documento,estado:'aprovado',validade:'2099-01-01'}}); assert.equal(response.status,201);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,role:'Gestor da Qualidade',body:{vinculo_id:vinculo,requisito_id:requisito,documento_id:documento,estado:'aprovado',validade:'2099-01-01'}}); assert.equal(response.status,201);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,role:'Almoxarife',body:{vinculo_id:vinculo,requisito_id:requisito,documento_id:documento,estado:'aprovado',validade:'2099-01-01'}}); assert.equal(response.status,201);
+    response=await request('/10/historico',{role:'Gestor da Qualidade'}); assert.equal(response.status,403);
+    response=await request('/10/historico'); assert.equal(response.status,200); assert.ok((await response.json()).length>=4);
+    const hoje=new Intl.DateTimeFormat('en-CA',{timeZone:process.env.APP_TIME_ZONE || 'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    response=await request(`/10/conformidade?data=${hoje}`); assert.equal(response.status,200); assert.equal((await response.json()).pessoas[0].situacao,'regular');
+    response=await request(`/10/indicadores?inicio=${hoje}&fim=${hoje}`); assert.equal(response.status,200); assert.equal((await response.json()).horas,null);
+    response=await request(`/10/resumo-periodo?inicio=${hoje}&fim=${hoje}`); assert.equal(response.status,200); { const resumo=await response.json(); assert.equal(resumo.conformidade,100); assert.equal(resumo.horas_homem,null); assert.equal('saude' in resumo,false); }
+    response=await request(`/10/vinculos/${vinculo}/perfil`,{method:'POST',body:{funcao:'Eletricista',empresa:'Vetor',atividades:['Altura']}}); assert.equal(response.status,201);
+    response=await request(`/10/conformidade?data=${hoje}`); assert.equal((await response.json()).pessoas[0].funcao,'Eletricista');
+    response=await request('/10/requisitos',{method:'POST',body:{id:requisito,nome:'Integração revisada',validade_obrigatoria:true}}); assert.equal(response.status,201);
+    response=await request(`/10/conformidade?data=${hoje}`); assert.equal((await response.json()).pessoas[0].situacao,'nao_avaliado');
+    response=await request('/10/requisitos',{method:'POST',body:{nome:'Outro requisito'}}); assert.equal(response.status,201);
+    response=await request('/10/requisitos?limit=1'); assert.equal(response.status,200); assert.equal(response.headers.get('x-has-more'),'true'); assert.equal((await response.json()).length,1);
+    response=await request('/10/requisitos?limit=1&offset=1'); assert.equal((await response.json()).length,1);
+    response=await request('/10/requisitos?limit=0'); assert.equal(response.status,400);
+    response=await request('/10/configuracao',{method:'PUT',body:{segmento:'Solar',alerta_dias:30,meta_conformidade:95,separar_papeis_hse:true}});assert.equal(response.status,200);
+    response=await request('/10/configuracao',{method:'PUT',body:{segmento:'Solar',alerta_dias:30,meta_conformidade:95}});assert.equal(response.status,200);
+    response=await request('/10/configuracao');assert.equal((await response.json()).configuracao.separar_papeis_hse,true);
+    response=await request('/10/treinamentos');assert.equal(response.status,404);
+    response=await request('/10/configuracao',{method:'PUT',body:{segmento:'Solar',alerta_dias:30,meta_conformidade:95,validadores:[2],funcionalidades_etapa3:{treinamentos:true}}});assert.equal(response.status,200);
+    response=await request('/10/requisitos',{method:'POST',body:{nome:'Capacitação em campo',categoria:'Capacitação',aprovacao_obrigatoria:true}});assert.equal(response.status,201);const training=(await response.json()).id;
+    const trainingData={vinculo_id:vinculo,requisito_id:training,estado:'aguardando_validacao',instituicao:'Centro de formação',realizado_em:'2020-01-01',validade:'2099-01-01'};
+    response=await request('/10/avaliacoes',{method:'POST',body:trainingData});assert.equal(response.status,201);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,role:'Almoxarife',body:{...trainingData,estado:'aprovado'}});assert.equal(response.status,403);
+    response=await request('/10/avaliacoes',{method:'POST',user:2,role:'Almoxarife',body:{vinculo_id:vinculo,requisito_id:training,estado:'aprovado',validade:'2099-01-01'}});assert.equal(response.status,201);
+    response=await request('/10/treinamentos');assert.equal(response.status,200);{const lista=await response.json();assert.equal(lista.length,1);assert.equal(lista[0].instituicao,'Centro de formação');assert.equal(lista[0].situacao,'aprovado');}
+    response=await request('/20/treinamentos');assert.equal(response.status,403);
+    console.log('Rotas HSE: autorizacao, vinculos, validacao, versoes e indicadores verificados no PostgreSQL temporario.');
+  } finally { if(server) await new Promise(resolve=>server.close(resolve)); await client.query('ROLLBACK'); client.release(); await database.pool.end(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
