@@ -1187,7 +1187,7 @@ function RDOForm2() {
     if (valorSelecionado === '') return;
     const item = colaboradoresSelecionaveis.find(c => chaveColaborador(c?.nome, c?.funcao) === valorSelecionado);
     if (!item) return;
-    setDraftColab(prev => ({ ...prev, nome: item.nome || prev.nome, funcao: item.funcao || prev.funcao, origem: item.origem, perfil: item.perfil, tipo: item.tipo || prev.tipo }));
+    setDraftColab(prev => ({ ...prev, nome: item.nome || prev.nome, funcao: item.funcao || prev.funcao, origem: item.origem, perfil: item.perfil, tipo: item.tipo || prev.tipo, usuario_id:item.usuario_id || null, mao_obra_direta_id:item.mao_obra_direta_id || null }));
   };
 
   const addColab = async () => {
@@ -1231,6 +1231,8 @@ function RDOForm2() {
       tipo: colaborador.tipo || 'Direta',
       origem: colaborador.origem,
       perfil: colaborador.perfil,
+      usuario_id: colaborador.usuario_id || null,
+      mao_obra_direta_id: colaborador.mao_obra_direta_id || null,
       entrada: colaborador.entrada || formData.entrada_saida_inicio,
       saida_almoco: colaborador.saida_almoco || formData.intervalo_almoco_inicio,
       retorno_almoco: colaborador.retorno_almoco || formData.intervalo_almoco_fim,
@@ -2298,7 +2300,7 @@ function RDOForm2() {
             <div className="form-group" style={{ flex: '2' }}>
               <label className="form-label">Nome</label>
               <input className="form-input" type="text" value={draftColab.nome}
-                onChange={(e) => setDraftColab({ ...draftColab, nome: e.target.value })} />
+                onChange={(e) => setDraftColab({ ...draftColab, nome: e.target.value, usuario_id:null, mao_obra_direta_id:null })} />
             </div>
             <div className="form-group" style={{ flex: '2' }}>
               <label className="form-label">Função</label>

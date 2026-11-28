@@ -235,7 +235,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             </PrivateRoute>
           } />
           <Route path="/hse" element={<PrivateRoute allowedPerfis={['Gestor Geral','Gestor da Obra','Gestor Local','Gestor da Qualidade','Gestor de Qualidade','ADM']}><HSE /></PrivateRoute>} />
-          <Route path="/projeto/:projetoId/hse" element={<PrivateRoute allowedPerfis={['Gestor Geral','Gestor da Obra','Gestor Local','Gestor da Qualidade','Gestor de Qualidade','ADM']}><HSE /></PrivateRoute>} />
+          <Route path="/projeto/:projetoId/hse" element={<PrivateRoute><HSE /></PrivateRoute>} />
           <Route path="/projeto/:projetoId/usuarios" element={
             <PrivateRoute allowedPerfis={PERFIS_USUARIOS}>
               <Usuarios />

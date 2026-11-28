@@ -66,6 +66,9 @@ app.use('/api/oauth', oauthRoutes);
 app.use('/api/auth/service', serviceAuthRoutes);
 app.use('/api/contato', contatoRoutes);
 app.use('/api/usuarios', usuariosRoutes);
+app.use('/api/hse/fundacao', require('./routes/hse_fundacao'));
+app.use('/api/hse/riscos', require('./routes/hse_riscos'));
+app.use('/api/hse/operacional', require('./routes/hse_operacional'));
 app.use('/api/hse', require('./routes/hse'));
 app.use('/api/projetos', projetosRoutes);
 app.use('/api/eap', eapRoutes);
@@ -230,6 +233,7 @@ app.use((req, res) => {
 });
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
+const HOST = process.env.HOST || undefined;
 
 const validateProductionMigrations = () => {
   if (process.env.NODE_ENV !== 'production') return;
@@ -262,7 +266,7 @@ const startServer = (maxAttempts = 10) => {
     const server = http.createServer(app);
     createRealtimeServer(server);
 
-    server.listen(PORT, () => {
+    server.listen(PORT, HOST, () => {
       console.log(`\nServidor inicializado na porta ${PORT}`);
       console.log(`Acesse http://localhost:${PORT}/api/health`);
       console.log(`Socket.IO ativo em ws://localhost:${PORT}`);

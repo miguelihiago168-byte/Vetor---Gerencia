@@ -1,5 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useParams } from 'react-router-dom';
+import HSEVinculos from '../HSEVinculos';
 import { History, Save, X, Plus, Layers3, Info } from 'lucide-react';
 import Button, { IconButton } from '../ui/Button';
 import { getHistoricoAtividade } from '../../services/api';
@@ -184,8 +186,10 @@ export function EapDrawer({ editor, activities, tab, setTab, onClose, onCancel }
   return createPortal(<div className="eap-drawer-backdrop">
     <section className="eap-drawer" ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={keyDown}>
       <header><div><span className="eap-eyebrow">Estrutura analítica do projeto</span><h2 id={titleId}>{editor.session.original ? 'Detalhes da atividade' : 'Nova atividade'}</h2><p>{editor.draft.codigo_eap} {editor.draft.nome}</p></div><IconButton icon={X} label="Voltar à tabela" onClick={onClose} disabled={editor.saving} /></header>
-      <div className="eap-drawer-body"><EapEditorContent editor={editor} activities={activities} tab={tab} setTab={setTab} /></div>
+      <div className="eap-drawer-body"><EapEditorContent editor={editor} activities={activities} tab={tab} setTab={setTab} />{editor.session.original?.id && <EapHSE id={editor.session.original.id}/>}</div>
       <footer><small>O painel e a linha compartilham as alterações.</small><EditorActions editor={editor} onCancel={onCancel} /></footer>
     </section>
   </div>, document.body);
 }
+
+function EapHSE({id}) { const {projetoId}=useParams(); return <HSEVinculos projetoId={projetoId} tipo="eap" id={id}/>; }

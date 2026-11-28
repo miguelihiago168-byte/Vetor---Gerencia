@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import HSEVinculos from '../components/HSEVinculos';
 import CockpitReturnButton from '../components/CockpitReturnButton';
 import Button from '../components/ui/Button';
 import {
@@ -326,6 +327,7 @@ function RDODetalhes() {
     <>
       <Navbar />
       <main className="container rdo-report-page">
+        <HSEVinculos projetoId={projetoId} tipo="rdo" id={rdoId}/>
         <div className="rdo-reading-toolbar">
           <CockpitReturnButton fallbackTo={`/projeto/${projetoId}/rdos`} fallbackLabel="Voltar aos RDOs" variant="ghost" />
           <div className="rdo-reading-tools">

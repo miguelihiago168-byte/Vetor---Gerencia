@@ -2,11 +2,24 @@ const express = require('express');
 const { randomUUID } = require('crypto');
 const { allQuery, getQuery, runQuery, withClient } = require('../config/database');
 const { auth } = require('../middleware/auth');
-const { PERMISSIONS, requirePermission, assertProjectAccess } = require('../middleware/rbac');
+const { PERMISSIONS, hasPermission, assertProjectAccess } = require('../middleware/rbac');
 const { validDate } = require('../services/relatorioSemanalService');
 const router = express.Router();
 
-router.use(auth, requirePermission(PERMISSIONS.HSE_MANAGE));
+router.use(auth, async (req,res,next)=>{
+  try {
+    if (hasPermission(req.usuario,PERMISSIONS.HSE_MANAGE)) return next();
+    // A designacao de responsavel e exclusiva da obra e nao autoriza o
+    // cadastro global de pessoas ou operacoes de outras obras.
+    const match=req.path.match(/^\/projetos\/(\d+)\//);
+    if (!match || !await assertProjectAccess(req,res,Number(match[1]))) {
+      if (!res.headersSent) res.status(403).json({erro:'Sem permissao HSE.'}); return;
+    }
+    const config=await getQuery('SELECT dados FROM hse_configuracoes_versoes WHERE tenant_id=? AND projeto_id=? ORDER BY criado_em DESC,id DESC LIMIT 1',[req.tenantId,Number(match[1])]);
+    if (Number(config?.dados?.responsavel_id)!==Number(req.usuario.id)) return res.status(403).json({erro:'Sem permissao HSE nesta obra.'});
+    next();
+  } catch (error) { console.error('[HSE] permissao',error); res.status(500).json({erro:'Nao foi possivel verificar a permissao HSE.'}); }
+});
 
 async function projectAccess(req, res) {
   const id = Number(req.params.projetoId);
@@ -62,7 +75,7 @@ router.put('/projetos/:projetoId/grade-mensal', async (req,res) => {
       for (const item of alteracoes) {
         const matches = active.filter(row => ['funcao','empresa','fase'].every(field => normalize(row[field])===normalize(item[field])) && row.inicio<=item.fim && row.fim>=item.inicio).sort((a,b)=>a.inicio.localeCompare(b.inicio));
         for (const row of matches) {
-          await client.query('UPDATE hse_previsoes SET ativa=FALSE WHERE tenant_id=$1 AND id=$2',[req.tenantId,row.id]);
+          await client.query('UPDATE hse_previsoes SET ativa=FALSE,desativado_em=NOW(),desativado_por=$3 WHERE tenant_id=$1 AND id=$2',[req.tenantId,row.id,req.usuario.id]);
           active = active.filter(other => String(other.id)!==String(row.id));
           if (row.inicio < item.inicio) await insert({...row,fim:shift(item.inicio,-1),anterior_id:row.id});
           if (row.fim > item.fim) await insert({...row,inicio:shift(item.fim,1),anterior_id:row.id});
@@ -126,7 +139,7 @@ router.post('/projetos/:projetoId/previsoes', async (req,res) => {
         [req.tenantId,project,values.funcao,values.empresa,values.fase,body.inicio,body.fim,previousId]);
       if (overlap.rowCount) throw Object.assign(new Error('Já existe previsão sobreposta para esta função, empresa e fase.'),{status:409});
       if (previousId) {
-        await client.query('UPDATE hse_previsoes SET ativa=FALSE WHERE id=$1 AND tenant_id=$2',[previousId,req.tenantId]);
+        await client.query('UPDATE hse_previsoes SET ativa=FALSE,desativado_em=NOW(),desativado_por=$3 WHERE id=$1 AND tenant_id=$2',[previousId,req.tenantId,req.usuario.id]);
         const normalize = value => String(value || '').trim().toLocaleLowerCase('pt-BR');
         const sameScope = ['funcao','empresa','fase'].every(field => normalize(previousRow[field]) === normalize(values[field]));
         if (sameScope && previousRow.inicio <= body.fim && previousRow.fim >= body.inicio) {
