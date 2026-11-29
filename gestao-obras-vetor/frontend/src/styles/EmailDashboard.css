@@ -2314,3 +2314,18 @@ body.dark-mode .reply-context-title {
     min-height: 420px;
   }
 }
+
+.mail-personal-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; }
+.mail-personal-heading h1 { margin:0; font-size:24px; color:var(--mail-text); }
+.mail-personal-heading p { margin:5px 0 0; color:var(--mail-muted); font-size:13px; }
+/* Keep this override after the desktop mail-shell declaration. */
+@media(max-width:980px) {
+  .email-dashboard-wrapper .mail-shell { grid-template-columns:minmax(0,1fr); }
+  .email-dashboard-wrapper .mail-sidebar { width:100%; min-width:0; }
+  .email-dashboard-wrapper .mail-main { min-width:0; }
+}
+@media(max-width:600px) {
+  .email-dashboard-wrapper .mail-main { padding:14px; }
+  .email-dashboard-wrapper .mail-sync-button { width:100%; justify-content:center; }
+  .email-dashboard-wrapper .mail-personal-heading h1 { font-size:21px; }
+}

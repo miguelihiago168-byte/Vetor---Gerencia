@@ -626,6 +626,11 @@ taskkill /PID <PID> /F
 ```
 
 
+## Cockpit e e-mail pessoal
+
+- [Cockpit integrado: indicadores, períodos e fontes](docs/cockpit-integrado.md)
+- [E-mail pessoal: isolamento, migração e remetente automático pendente](docs/email-pessoal.md)
+
 ## 📄 Licença
 
 ISC - Uso interno da Vetor

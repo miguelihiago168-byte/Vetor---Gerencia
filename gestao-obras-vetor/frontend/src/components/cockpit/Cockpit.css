@@ -532,3 +532,39 @@ body.dark-mode .cockpit-curve-compact .cockpit-curve-diagnostic div { background
 @media (prefers-reduced-motion: reduce) {
   .cockpit-planning-layout, .cockpit-operation-layout { animation: none; }
 }
+
+.cockpit-period-filter { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; padding:18px 20px; margin-bottom:20px; border:1px solid var(--cockpit-border); border-radius:12px; background:var(--cockpit-surface); color:var(--cockpit-text); }
+.cockpit-period-filter > div { display:grid; gap:5px; }
+.cockpit-period-filter small { color:var(--cockpit-muted); font-size:11px; }
+.cockpit-period-filter form { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+.cockpit-period-filter label { display:grid; gap:5px; font-size:11px; color:var(--cockpit-muted); }
+.cockpit-period-filter input,.cockpit-period-filter select { min-width:135px; min-height:36px; padding:7px 9px; border:1px solid var(--cockpit-border); border-radius:7px; background:var(--cockpit-surface); color:var(--cockpit-text); font:inherit; }
+.cockpit-period-filter > p { flex-basis:100%; margin:0; color:var(--cockpit-danger); }
+.cockpit-text-action { display:inline-flex; align-items:center; gap:6px; border:0; background:transparent; color:var(--cockpit-primary); cursor:pointer; font:inherit; font-size:12px; padding:8px 0; text-align:left; }
+.cockpit-text-action:focus-visible { outline:2px solid var(--cockpit-primary); outline-offset:3px; }
+.cockpit-grid > .cockpit-card,.cockpit-grid > .cockpit-card-wide { min-width:0; }
+.cockpit-card-body > h3 { margin:20px 0 12px; font-size:13px; }
+.cockpit-list-row > div { display:grid; gap:5px; min-width:0; }
+.cockpit-list-row > div > span { color:var(--cockpit-muted); font-size:11px; }
+.cockpit-list-row strong { overflow-wrap:anywhere; }
+.cockpit-table-scroll { max-width:100%; overflow:auto; margin-top:18px; }
+.cockpit-data-table { width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap; }
+.cockpit-data-table caption { text-align:left; padding-bottom:12px; color:var(--cockpit-muted); }
+.cockpit-data-table th,.cockpit-data-table td { padding:12px 10px; border-bottom:1px solid var(--cockpit-border); text-align:right; color:var(--cockpit-text); }
+.cockpit-data-table th:first-child,.cockpit-data-table td:first-child { text-align:left; white-space:normal; min-width:160px; }
+.cockpit-data-table thead th { color:var(--cockpit-muted); font-weight:500; }
+.cockpit-trend-chart { min-width:0; margin-top:20px; }
+.cockpit-procurement-stage { margin-top:16px; border-top:1px solid var(--cockpit-border); padding-top:12px; }
+.cockpit-procurement-stage summary { cursor:pointer; font-size:13px; color:var(--cockpit-text); }
+.cockpit-procurement-stage summary strong { margin-left:10px; color:var(--cockpit-primary); }
+.cockpit-rdo-status.is-critical { color:var(--cockpit-danger); background:rgba(185,61,61,.12); }
+.cockpit-container > .cockpit-card { margin:22px 0; }
+.cockpit-panel .hse-prevention { margin-top:24px; }
+@media(max-width:700px) {
+  .cockpit-period-filter { padding:14px; }
+  .cockpit-period-filter form { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cockpit-period-filter label:first-child { grid-column:1/-1; }
+  .cockpit-period-filter input,.cockpit-period-filter select { width:100%; min-width:0; }
+  .cockpit-period-filter form > button { grid-column:1/-1; }
+  .cockpit-list-row { gap:12px; }
+}

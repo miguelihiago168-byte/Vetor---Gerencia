@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Briefcase, CalendarDays, Pencil, Plus, Search, Users, X } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { useDialog } from '../context/DialogContext';
@@ -21,6 +21,7 @@ const emptyPerson = { nome: '', funcao: '', tipo: 'Direta' };
 const today = () => new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 export default function HSE() {
+  const location=useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { projetoId } = useParams();
   const [access,setAccess]=useState(projetoId ? null : {view:true,legacy:true,manage:true});
@@ -32,7 +33,7 @@ export default function HSE() {
   const [periodStart,setPeriodStart] = useState(() => today().slice(0,8)+'01');
   const [periodEnd,setPeriodEnd] = useState(today);
   const [tab, setTab] = useState(() => hseSections.some(section=>section.id===searchParams.get('aba')) ? searchParams.get('aba') : projetoId ? 'visao' : 'pessoas');
-  const navigateTab = (next, registro) => { setTab(next); if (projetoId) setSearchParams(registro ? {aba:next,registro:String(registro)} : {aba:next}); };
+  const navigateTab = (next, registro) => { setTab(next); if (projetoId) setSearchParams(registro ? {aba:next,registro:String(registro)} : {aba:next},{state:location.state}); };
   useEffect(() => { const aba=searchParams.get('aba'); setTab(hseSections.some(section=>section.id===aba) ? aba : projetoId ? 'visao' : 'pessoas'); },[searchParams,projetoId]);
   const [form, setForm] = useState(emptyPerson);
   const [editing, setEditing] = useState(null);
