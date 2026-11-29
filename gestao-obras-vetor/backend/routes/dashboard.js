@@ -4,6 +4,8 @@ const { auth } = require('../middleware/auth');
 const { PERMISSIONS, hasPermission, assertProjectAccess } = require('../middleware/rbac');
 const ganttService = require('../services/ganttService');
 const { loadCockpit } = require('../services/cockpitService');
+const { cockpitPeriod } = require('../services/cockpitPeriod');
+const { inferirPerfil } = require('../constants/access');
 const { calculateProjectProgress } = require('../services/eapProgressService');
 
 const router = express.Router();
@@ -103,7 +105,7 @@ router.get('/projeto/:projetoId/cockpit', auth, async (req, res) => {
     if (!Number.isInteger(projectId) || projectId <= 0) return res.status(400).json({ erro: 'Projeto inválido.' });
 
     const project = await getQuery(`
-      SELECT id, nome, empresa_responsavel, empresa_executante, cidade, prazo_termino,
+      SELECT id, nome, empresa_responsavel, empresa_executante, cidade, data_inicio, prazo_termino,
              ativo, arquivado, criado_em, atualizado_em, tenant_id
       FROM projetos WHERE id = ? AND tenant_id = ? AND ativo = 1
     `, [projectId, tenantId]);
@@ -116,14 +118,23 @@ router.get('/projeto/:projetoId/cockpit', auth, async (req, res) => {
       curve_s: hasPermission(req.usuario, PERMISSIONS.CURVE_S_VIEW),
       eap: hasPermission(req.usuario, PERMISSIONS.EAP_VIEW),
       procurement: hasPermission(req.usuario, PERMISSIONS.REQUISICAO_VIEW),
-      assets: hasPermission(req.usuario, PERMISSIONS.ASSETS_VIEW)
+      assets: hasPermission(req.usuario, PERMISSIONS.ASSETS_VIEW),
+      inspections: hasPermission(req.usuario, PERMISSIONS.FOLHAS_VERIFICACAO_VIEW),
+      materials: ['ADM','Gestor Geral','Gestor da Obra','Gestor da Qualidade','Almoxarife','Fiscal'].includes(inferirPerfil(req.usuario)),
+      stock: ['ADM','Financeiro','Gestor Geral','Gestor da Obra','Almoxarife'].includes(inferirPerfil(req.usuario))
     };
 
-    const payload = await loadCockpit({ project, permissions, allQuery });
+    const period = cockpitPeriod(req.query);
+    let hseConfig=null,hseAccessFailed=false;
+    try { hseConfig = await getQuery('SELECT dados FROM hse_configuracoes_versoes WHERE tenant_id=? AND projeto_id=? ORDER BY criado_em DESC,id DESC LIMIT 1', [tenantId, projectId]); }
+    catch { hseAccessFailed=true; }
+    permissions.hse = hasPermission(req.usuario, PERMISSIONS.HSE_VIEW) || Number(hseConfig?.dados?.responsavel_id) === Number(req.usuario.id) || (Array.isArray(hseConfig?.dados?.validadores)?hseConfig.dados.validadores:[]).map(Number).includes(Number(req.usuario.id));
+    const payload = await loadCockpit({ project, permissions, allQuery, userId:req.usuario.id, period });
+    if(hseAccessFailed)payload.errors.push({source:'hse-access',message:'Não foi possível verificar o acesso HSE.'});
     res.json(payload);
   } catch (error) {
     console.error('Erro ao obter Cockpit da Obra:', error);
-    res.status(500).json({ erro: 'Erro ao obter dados do Cockpit da Obra.' });
+    res.status(error.status || 500).json({ erro: error.status === 400 ? error.message : 'Erro ao obter dados do Cockpit da Obra.' });
   }
 });
 
@@ -247,6 +258,9 @@ router.get('/projeto/:projetoId/galeria-rdos', auth, async (req, res) => {
     const { projetoId } = req.params;
     const tenantId = req.tenantId;
     if (!tenantId) return res.status(400).json({ erro: 'Tenant não definido.' });
+    if (!hasPermission(req.usuario, PERMISSIONS.RDO_VIEW)) return res.status(403).json({erro:'Sem acesso aos RDOs.'});
+    if (!(await assertProjectAccess(req,res,Number(projetoId)))) return;
+    const period = req.query.inicio || req.query.fim ? cockpitPeriod(req.query) : null;
 
     const projeto = await getQuery('SELECT id FROM projetos WHERE id = ? AND tenant_id = ?', [projetoId, tenantId]);
     if (!projeto) {
@@ -256,10 +270,10 @@ router.get('/projeto/:projetoId/galeria-rdos', auth, async (req, res) => {
     const rdos = await allQuery(`
       SELECT id, numero_rdo, data_relatorio, status
       FROM rdos
-      WHERE projeto_id = ?
+      WHERE projeto_id = ? ${period ? 'AND data_relatorio BETWEEN ? AND ?' : ''}
       ORDER BY data_relatorio DESC, id DESC
       LIMIT 120
-    `, [projetoId]);
+    `, [projetoId,...(period ? [period.from,period.to] : [])]);
 
     const grupos = [];
     let totalFotos = 0;
@@ -302,7 +316,7 @@ router.get('/projeto/:projetoId/galeria-rdos', auth, async (req, res) => {
     });
   } catch (error) {
     console.error('Erro ao obter galeria agrupada de fotos:', error);
-    res.status(500).json({ erro: 'Erro ao obter galeria de fotos.' });
+    res.status(error.status || 500).json({ erro: error.status===400 ? error.message : 'Erro ao obter galeria de fotos.' });
   }
 });
 

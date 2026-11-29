@@ -240,9 +240,13 @@ export const getAnexosRNC = (rncId, categoria) => api.get(`/anexos/rnc/${rncId}`
 
 // Dashboard
 export const getDashboardAvanco = (projetoId) => api.get(`/dashboard/projeto/${projetoId}/avanco`);
-export const getProjectCockpit = (projetoId) => api.get(`/dashboard/projeto/${projetoId}/cockpit`);
+export const getProjectCockpit = (projetoId, params) => api.get(`/dashboard/projeto/${projetoId}/cockpit`, { params });
+export const getPersonalEmailSummary = (params) => api.get('/email/summary', { params });
+export const getCockpitHseCurrent = (projetoId, params) => api.get(`/hse/operacional/${projetoId}/indicadores`, { params });
+export const getCockpitHseConformity = (projetoId, data) => api.get(`/hse/fundacao/${projetoId}/conformidade`, { params: { data } });
+export const getCockpitHsePeriod = (projetoId, params) => api.get(`/hse/fundacao/${projetoId}/resumo-periodo`, { params });
 export const getRDOStats = (projetoId) => api.get(`/dashboard/projeto/${projetoId}/rdos-stats`);
-export const getDashboardGaleriaRdos = (projetoId) => api.get(`/dashboard/projeto/${projetoId}/galeria-rdos`);
+export const getDashboardGaleriaRdos = (projetoId, params) => api.get(`/dashboard/projeto/${projetoId}/galeria-rdos`, { params });
 export const getCurvaS = (projetoId) => api.get(`/dashboard/projeto/${projetoId}/curva-s`);
 
 // RNC

@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
-const { db } = require('../config/database');
+const { db, runWithRequestContext, getRequestContext } = require('../config/database');
+const { getAccount } = require('./personalEmailService');
 
 const ENCRYPTION_KEY = process.env.EMAIL_ENCRYPTION_KEY || 'default-unsafe-key-change-in-production';
 const ALGORITHM = 'aes-256-cbc';
@@ -45,11 +46,9 @@ const decrypt = (encryptedText) => {
  */
 const getConfigForTenant = (tenantId) => {
   return new Promise((resolve, reject) => {
-    const sql = tenantId
-      ? 'SELECT * FROM email_config WHERE tenant_id = ? AND is_active = 1'
-      : 'SELECT * FROM email_config WHERE is_active = 1 LIMIT 1';
-
-    const params = tenantId ? [tenantId] : [];
+    if (!Number.isSafeInteger(Number(tenantId)) || Number(tenantId)<1) return reject(new Error('Tenant obrigatório para o remetente interno.'));
+    const sql = 'SELECT * FROM email_config WHERE tenant_id = ? AND is_active = 1';
+    const params = [tenantId];
 
     db.get(sql, params, (err, row) => {
       if (err) {
@@ -139,6 +138,12 @@ const logEmailHistory = (tenantId, senderUserId, recipientEmail, subject, bodyHt
   });
 };
 
+const getConfigForUser = async (tenantId, userId) => {
+  const row = await getAccount(tenantId, userId);
+  if (!row) return null;
+  return { ...row, smtp_pass: decrypt(row.smtp_pass_encrypted) };
+};
+
 const getUserSignature = (senderUserId) => {
   return new Promise((resolve, reject) => {
     db.get(
@@ -162,13 +167,13 @@ const getUserSignature = (senderUserId) => {
 /**
  * Envia um email
  */
-const sendEmail = async (tenantId, senderUserId, toEmail, subject, htmlBody, templateName = null, options = {}) => {
+const sendEmailInternal = async (tenantId, senderUserId, toEmail, subject, htmlBody, templateName = null, options = {}) => {
   try {
     const includeSignature = options.includeSignature !== false;
     const attachments = Array.isArray(options.attachments) ? options.attachments : [];
 
     // Obter configuração SMTP
-    const config = await getConfigForTenant(tenantId);
+    const config = senderUserId ? await getConfigForUser(tenantId, senderUserId) : await getConfigForTenant(tenantId);
     if (!config) {
       throw new Error('Configuração SMTP não encontrada para este tenant');
     }
@@ -229,7 +234,7 @@ const sendEmail = async (tenantId, senderUserId, toEmail, subject, htmlBody, tem
 /**
  * Obtém template de email por nome
  */
-const getTemplate = (tenantId, templateName) => {
+const getTemplate = (tenantId, templateName, userId) => {
   return new Promise((resolve, reject) => {
     const sql = 'SELECT * FROM email_templates WHERE tenant_id = ? AND name = ?';
     db.get(sql, [tenantId, templateName], (err, row) => {
@@ -250,7 +255,7 @@ const saveTemplate = (tenantId, name, subject, bodyHtml, description, createdByU
     const sql = `
       INSERT INTO email_templates (tenant_id, name, subject, body_html, description, created_by_user_id, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-      ON CONFLICT(tenant_id, name) DO UPDATE SET
+      ON CONFLICT(tenant_id, created_by_user_id, name) DO UPDATE SET
         subject = excluded.subject,
         body_html = excluded.body_html,
         description = excluded.description,
@@ -293,10 +298,17 @@ const getEmailHistory = (tenantId, senderUserId = null, limit = 50, offset = 0) 
   });
 };
 
+// Only trusted internal callers use a null sender. Keep their legacy transport
+// while the future system sender is reviewed; personal requests always have an owner.
+const sendEmail = (tenantId, senderUserId, ...args) => senderUserId
+  ? sendEmailInternal(tenantId, senderUserId, ...args)
+  : runWithRequestContext({ ...getRequestContext(), tenantId, role:'system_email' }, () => sendEmailInternal(tenantId, null, ...args));
+
 module.exports = {
   encrypt,
   decrypt,
   getConfigForTenant,
+  getConfigForUser,
   createTransporter,
   validateSmtpConfig,
   sendEmail,

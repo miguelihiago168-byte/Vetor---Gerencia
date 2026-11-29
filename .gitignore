@@ -1,0 +1,6 @@
+# Artefatos locais de execução e validação; não são parte da aplicação.
+/.playwright-mcp/
+/output/
+/tmp/
+/PR-*.md
+/gestao-obras-vetor/docs/pr-*.md

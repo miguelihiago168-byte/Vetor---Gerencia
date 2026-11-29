@@ -1,6 +1,7 @@
 node_modules/
 backend/database/
 **/node_modules/
+backend/tests/
 .git/
 .github/
 mobile/

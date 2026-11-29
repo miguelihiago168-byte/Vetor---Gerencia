@@ -10,6 +10,7 @@ const {
 } = require('../services/cockpitService');
 
 const now = new Date('2026-07-15T15:00:00-03:00');
+const {cockpitPeriod}=require('../services/cockpitPeriod');
 
 const main = async () => {
   assert.strictEqual(dateKey('2026-07-15'), '2026-07-15');
@@ -25,6 +26,15 @@ const main = async () => {
   const execution = summarizeExecution(rdos, now);
   assert.deepStrictEqual(execution.totals, { rdos: 2, activities: 3, photos: 4, occurrences: 1, awaiting_analysis: 1, awaiting_manager: 1, awaiting_fiscal: 0 });
   assert.strictEqual(execution.days_since_latest, 0);
+  const selected=cockpitPeriod({inicio:'2026-07-10',fim:'2026-07-15'},now);
+  const oldPending=summarizeExecution([...rdos,{id:10,data_relatorio:'2026-01-01',status:'Em aprovação do gestor'}],now,undefined,selected);
+  assert.equal(oldPending.totals.rdos,2);
+  assert.equal(oldPending.pending.awaiting_analysis,2,'aprovações antigas são independentes do período');
+  assert.equal(oldPending.approved_totals.rdos,1);
+  assert.equal(oldPending.period.days,6);
+  assert.throws(()=>cockpitPeriod({inicio:'2026-02-30',fim:'2026-03-01'},now),/válidos/);
+  assert.throws(()=>cockpitPeriod({inicio:'2026-01-01'},now),/válidos/);
+  assert.throws(()=>cockpitPeriod({inicio:'2026-01-01',fim:'2027-01-02'},now),/válidos/);
 
   const fridayRdo = summarizeExecution([{ id: 3, data_relatorio: '2026-07-17', status: 'Aprovado' }], new Date('2026-07-20T15:00:00-03:00'));
   assert.strictEqual(fridayRdo.days_since_latest, 1, 'segunda-feira deve ser o primeiro dia útil sem RDO após sexta-feira');
@@ -68,12 +78,12 @@ const main = async () => {
   assert.strictEqual(partialWorkforce.hh_partial, true);
 
   const equipment = summarizeEquipment([
-    { nome: ' Retroescavadeira ', quantidade: 1, data_relatorio: '2026-07-10' },
-    { nome: 'retroescavadeira', quantidade: 2, data_relatorio: '2026-07-15' },
+    { nome: ' Retroescavadeira ', quantidade: 1, horas_utilizadas:3, data_relatorio: '2026-07-10' },
+    { nome: 'retroescavadeira', quantidade: 2, horas_utilizadas:4, data_relatorio: '2026-07-15' },
     { nome: 'Guindaste', quantidade: 1, data_relatorio: '2026-07-15' }
   ]);
   assert.deepStrictEqual(equipment.find((item) => item.name.toLowerCase() === 'retroescavadeira'), {
-    name: 'Retroescavadeira', max_quantity: 2, days_used: 2, last_used: '2026-07-15'
+    name: 'Retroescavadeira', max_quantity: 2, days_used: 2, last_used: '2026-07-15',hours_used:7
   });
 
   const quality = summarizeQuality([
@@ -129,7 +139,7 @@ const main = async () => {
   assert.strictEqual(rdoFailure.execution, null, 'falha de RDO não pode ser apresentada como lista vazia');
   assert.ok(rdoFailure.errors.some((item) => item.source === 'rdos'));
 
-  console.log(JSON.stringify({ ok: true, scenarios: 14 }));
+  console.log(JSON.stringify({ ok: true, suite:'cockpitService' }));
 };
 
 main().catch((error) => {

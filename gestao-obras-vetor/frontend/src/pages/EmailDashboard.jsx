@@ -1,5 +1,7 @@
+import { useAuth } from '../context/AuthContext';
+import CockpitReturnButton from '../components/CockpitReturnButton';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import ReactQuill from 'react-quill';
 import Navbar from '../components/Navbar';
 import { useNotification } from '../context/NotificationContext';
@@ -158,6 +160,9 @@ function resolveSmtpTestErrorMsg(msg) {
 }
 
 function EmailDashboard() {
+  const { usuario } = useAuth();
+  const location = useLocation();
+  const draftsStorageKey = `vetor-email-drafts:${usuario?.tenant_id}:${usuario?.id}`;
   const { showNotification } = useNotification();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -183,7 +188,10 @@ function EmailDashboard() {
   });
   const [composerFormData, setComposerFormData] = useState(EMPTY_COMPOSER);
   const [replyContext, setReplyContext] = useState(null);
-  const [drafts, setDrafts] = useState([]);
+  const [drafts, setDrafts] = useState(() => {
+    try { const stored=JSON.parse(localStorage.getItem(draftsStorageKey)||'[]');return Array.isArray(stored)?stored:[]; }
+    catch { return []; }
+  });
   const [activeDraftId, setActiveDraftId] = useState(null);
   const [attachments, setAttachments] = useState([]);
   const [signatureData, setSignatureData] = useState({
@@ -221,15 +229,9 @@ function EmailDashboard() {
   const quillRef = useRef(null);
   const imageInputRef = useRef(null);
   const syncingImapRef = useRef(false);
-  const draftsStorageKey = useMemo(() => {
-    const pathKey = typeof window !== 'undefined'
-      ? window.location.pathname.replace(/\/email-dashboard.*/, '/email-dashboard')
-      : 'email-dashboard';
-    return `vetor-email-drafts:${pathKey}`;
-  }, []);
 
   useEffect(() => {
-    setSearchParams({ tab: activeTab }, { replace: true });
+    setSearchParams({ tab: activeTab }, { replace: true, state:location.state });
   }, [activeTab, setSearchParams]);
 
   useEffect(() => {
@@ -237,18 +239,7 @@ function EmailDashboard() {
   }, []);
 
   useEffect(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(draftsStorageKey) || '[]');
-      if (Array.isArray(stored)) {
-        setDrafts(stored);
-      }
-    } catch {
-      setDrafts([]);
-    }
-  }, [draftsStorageKey]);
-
-  useEffect(() => {
-    localStorage.setItem(draftsStorageKey, JSON.stringify(drafts));
+    try { localStorage.setItem(draftsStorageKey, JSON.stringify(drafts)); } catch { /* Storage may be unavailable. */ }
   }, [drafts, draftsStorageKey]);
 
   useEffect(() => {
@@ -314,11 +305,11 @@ function EmailDashboard() {
         // sem configuracao salva
       }
 
-      const usersResponse = await getUsuarios();
-      const usersData = Array.isArray(usersResponse?.data) ? usersResponse.data : [];
-      if (usersData.length) {
-        setUsers(usersData.filter((u) => u.email));
-      }
+      try {
+        const usersResponse = await getUsuarios();
+        const usersData = Array.isArray(usersResponse?.data) ? usersResponse.data : [];
+        if (usersData.length) setUsers(usersData.filter((u) => u.email));
+      } catch { /* Directory access is independent of access to a personal inbox. */ }
 
       const templatesResponse = await getEmailTemplates();
       const templatesData = templatesResponse?.data?.data;
@@ -410,7 +401,7 @@ function EmailDashboard() {
   };
 
   useEffect(() => {
-    if (activeTab !== 'recebidos') {
+    if (activeTab !== 'recebidos' || !hasSavedEmailConfig || loading) {
       return;
     }
 
@@ -424,7 +415,7 @@ function EmailDashboard() {
     const intervalId = setInterval(syncWhenVisible, AUTO_IMAP_SYNC_INTERVAL_MS);
 
     return () => clearInterval(intervalId);
-  }, [activeTab, runImapSync]);
+  }, [activeTab, runImapSync, hasSavedEmailConfig, loading]);
 
   const loadEmailHistory = async () => {
     try {
@@ -1478,9 +1469,10 @@ function EmailDashboard() {
       <Navbar />
 
       <div className="email-dashboard-container">
+        <header className="mail-personal-heading"><div><h1>Meu e-mail</h1><p>Caixa particular do seu usuário.</p></div><CockpitReturnButton fallbackTo="/projetos" fallbackLabel="Projetos" /></header>
         <div className="mail-shell">
           <aside className="mail-sidebar">
-            <div className="mail-sidebar-header">Email</div>
+            <div className="mail-sidebar-header">Minha caixa</div>
             <div className="mail-sidebar-menu">
               {MENU_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -1510,7 +1502,7 @@ function EmailDashboard() {
                     type="button"
                     className="btn-primary mail-sync-button"
                     onClick={handleSyncImap}
-                    disabled={syncingImap}
+                    disabled={syncingImap || !hasSavedEmailConfig}
                     style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '7px 14px' }}
                   >
                     {syncingImap ? <Loader size={15} className="spinning" /> : <Inbox size={15} />}
@@ -2158,4 +2150,7 @@ function EmailDashboard() {
   );
 }
 
-export default EmailDashboard;
+export default function PersonalEmailEnvironment() {
+  const { usuario } = useAuth();
+  return <EmailDashboard key={`${usuario?.tenant_id}:${usuario?.id}`} />;
+}

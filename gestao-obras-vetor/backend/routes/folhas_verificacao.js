@@ -10,6 +10,7 @@ const { allQuery, getQuery, runQuery, withClient, getWithClient, allWithClient, 
 const { registrarAuditoria } = require('../middleware/auditoria');
 const rules = require('../services/folhasVerificacaoService');
 const { generateFolhaVerificacaoPdfBuffer } = require('../services/folhasVerificacaoPdfService');
+const { currentSheetsCte,currentSheetsParams } = require('../services/currentInspectionSheets');
 
 const router = express.Router();
 const writeProfiles = [PERFIS.GESTOR_GERAL, PERFIS.GESTOR_OBRA, PERFIS.GESTOR_QUALIDADE, PERFIS.FISCAL];
@@ -272,9 +273,9 @@ router.get('/projeto/:projetoId/fiq-atividades', [auth, requireProfiles(viewProf
 router.get('/projeto/:projetoId/indicadores', [auth, requireProfiles(viewProfiles)], async (req, res) => {
   try {
     const projectId = Number(req.params.projetoId); if (!(await assertProjectAccess(req, res, projectId))) return;
-    const rows = await allQuery(`SELECT CASE WHEN tipo_folha='TORQUE' THEN 'MONTAGEM' ELSE tipo_folha END AS tipo_folha,status,resultado_lote,COUNT(*)::int total,COALESCE(SUM((resumo->>'measured')::int),0)::int medicoes,
+    const rows = await allQuery(`${currentSheetsCte} SELECT CASE WHEN tipo_folha='TORQUE' THEN 'MONTAGEM' ELSE tipo_folha END AS tipo_folha,status,resultado_lote,COUNT(*)::int total,COALESCE(SUM((resumo->>'measured')::int),0)::int medicoes,
       COALESCE(SUM((resumo->>'conforming')::int),0)::int conformes,COALESCE(SUM((resumo->>'nonConforming')::int),0)::int nao_conformes
-      FROM folhas_verificacao WHERE tenant_id=? AND projeto_id=? GROUP BY CASE WHEN tipo_folha='TORQUE' THEN 'MONTAGEM' ELSE tipo_folha END,status,resultado_lote`, [req.tenantId, projectId]);
+      FROM atuais GROUP BY CASE WHEN tipo_folha='TORQUE' THEN 'MONTAGEM' ELSE tipo_folha END,status,resultado_lote`, currentSheetsParams(req.tenantId,projectId));
     res.json(rows);
   } catch (error) { res.status(500).json({ erro: 'Erro ao carregar indicadores.' }); }
 });

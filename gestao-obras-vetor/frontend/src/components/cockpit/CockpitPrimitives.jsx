@@ -29,7 +29,7 @@ export function CockpitCard({ title, icon: Icon, action, children, className = '
 
 const projectScheduleProgress = (project) => {
   const atMidday = (value) => value ? new Date(`${String(value).slice(0, 10)}T12:00:00`) : null;
-  const start = atMidday(project?.planned_start);
+  const start = atMidday(project?.data_inicio);
   const end = atMidday(project?.prazo_termino);
   if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
   return Math.max(0, Math.min(100, ((Date.now() - start.getTime()) / (end.getTime() - start.getTime())) * 100));
@@ -55,7 +55,7 @@ export function CockpitHeader({ project, updatedAt, refreshing, onRefresh, deadl
         </div>
       </div>
       <div className="cockpit-schedule">
-        <div className="cockpit-schedule-dates"><span><CalendarDays size={14} /> Início · {formatDate(project?.planned_start, 'Não informado')}</span><span>Entrega · {formatDate(project?.prazo_termino, 'Não informado')}</span></div>
+        <div className="cockpit-schedule-dates"><span><CalendarDays size={14} /> Início · {formatDate(project?.data_inicio, 'Não informado')}</span><span>Entrega · {formatDate(project?.prazo_termino, 'Não informado')}</span></div>
         {scheduleProgress !== null && <div className="cockpit-schedule-track" aria-label={`${Math.round(scheduleProgress)}% do prazo contratual transcorrido`}><span style={{ width: `${scheduleProgress}%` }} /></div>}
         <small className="cockpit-schedule-caption">{scheduleProgress === null ? 'Período contratual não definido' : `${Math.round(scheduleProgress)}% do prazo contratual transcorrido`}</small>
       </div>

@@ -1,4 +1,6 @@
-const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
+const { cockpitPeriod, TIME_ZONE } = require('./cockpitPeriod');
+const { loadDomainSummaries } = require('./cockpitDomains');
+const DEFAULT_TIME_ZONE = TIME_ZONE;
 const { ehMaoObraDireta } = require('./rdoWorkforceHoursService');
 
 const number = (value) => Number(value || 0);
@@ -57,25 +59,36 @@ const workforceRowsFromRdos = (rdos = []) => rdos.flatMap((rdo) => {
   }
   if (!Array.isArray(detalhada)) return [];
   return detalhada.filter(ehMaoObraDireta).map((item) => ({
+    rdo_id:rdo.id,
     data_relatorio: rdo.data_relatorio,
     funcao: item.funcao
   }));
 });
 
-const summarizeExecution = (rdos = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
+const summarizeExecution = (rdos = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE, selectedPeriod = cockpitPeriod({}, now)) => {
   const today = dateKey(now, timeZone);
-  const from = shiftDateKey(today, -6);
+  const { from, to } = selectedPeriod;
   const ordered = [...rdos].sort((a, b) => String(b.data_relatorio || '').localeCompare(String(a.data_relatorio || '')));
   const orderedByActivity = [...rdos].sort((a, b) => String(rdoActivityDate(b, timeZone) || '').localeCompare(String(rdoActivityDate(a, timeZone) || '')));
-  const period = ordered.filter((rdo) => inWindow(rdo.data_relatorio, from, today, timeZone));
+  const period = ordered.filter((rdo) => inWindow(rdo.data_relatorio, from, to, timeZone));
   const latestDate = rdoActivityDate(orderedByActivity[0], timeZone);
   const daysSinceLatest = latestDate ? businessDaysBetween(latestDate, today) : null;
   return {
-    period: { from, to: today, days: 7 },
+    period: selectedPeriod,
     latest_rdo_date: ordered[0]?.data_relatorio || null,
     latest_rdo_activity_date: latestDate,
     days_since_latest: daysSinceLatest,
-    recent: ordered.slice(0, 5),
+    recent: period.slice(0, 10),
+    pending: {
+      awaiting_analysis: rdos.filter(rdo => ['Em aprovação do gestor', 'Em aprovação do fiscal'].includes(rdo.status)).length,
+      rejected: rdos.filter(rdo => rdo.status === 'Reprovado').length
+    },
+    approved_totals: {
+      rdos: period.filter(rdo => rdo.status === 'Aprovado').length,
+      activities: period.filter(rdo => rdo.status === 'Aprovado').reduce((sum,rdo) => sum + number(rdo.activity_count),0)
+    },
+    by_status: [...new Set(period.map(rdo => rdo.status))].map(status => ({ status, total:period.filter(rdo => rdo.status === status).length })),
+    daily: [...new Set(period.map(rdo => dateKey(rdo.data_relatorio,timeZone)))].sort().map(data => ({ data, rdos:period.filter(rdo => dateKey(rdo.data_relatorio,timeZone) === data).length })),
     totals: {
       rdos: period.length,
       activities: period.reduce((sum, rdo) => sum + number(rdo.activity_count), 0),
@@ -88,12 +101,12 @@ const summarizeExecution = (rdos = [], now = new Date(), timeZone = DEFAULT_TIME
   };
 };
 
-const summarizeWorkforce = (rdos = [], rows = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
+const summarizeWorkforce = (rdos = [], rows = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE, selectedPeriod = cockpitPeriod({}, now)) => {
   const today = dateKey(now, timeZone);
-  const from = shiftDateKey(today, -6);
-  const periodRdos = rdos.filter((rdo) => inWindow(rdo.data_relatorio, from, today, timeZone));
+  const { from, to } = selectedPeriod;
+  const periodRdos = rdos.filter((rdo) => inWindow(rdo.data_relatorio, from, to, timeZone));
   const ordered = [...rdos].sort((a, b) => String(b.data_relatorio || '').localeCompare(String(a.data_relatorio || '')));
-  const periodRows = rows.filter((row) => inWindow(row.data_relatorio, from, today, timeZone));
+  const periodRows = rows.filter((row) => row.rdo_id != null ? Number(row.rdo_id)===Number(ordered[0]?.id) : dateKey(row.data_relatorio,timeZone) === dateKey(ordered[0]?.data_relatorio,timeZone));
   const byFunction = new Map();
   for (const row of periodRows) {
     const label = String(row.funcao || 'Não informada').trim() || 'Não informada';
@@ -105,8 +118,11 @@ const summarizeWorkforce = (rdos = [], rows = [], now = new Date(), timeZone = D
     ? periodRdos.reduce((sum, rdo) => sum + effective(rdo), 0) / periodRdos.length
     : null;
   return {
-    period: { from, to: today, days: 7 },
+    period: selectedPeriod,
     latest_effective: ordered.length ? effective(ordered[0]) : null,
+    latest_date: ordered[0]?.data_relatorio || null,
+    latest_status: ordered[0]?.status || null,
+    approved_hh: periodRdos.filter(rdo => rdo.status === 'Aprovado' && rdo.hh_mao_obra_direta != null).reduce((sum,rdo) => sum + number(rdo.hh_mao_obra_direta),0),
     average_effective: average === null ? null : Math.round(average * 10) / 10,
     hh: hhAvailable ? Math.round(rdosComHh.reduce((sum, rdo) => sum + number(rdo.hh_mao_obra_direta), 0) * 100) / 100 : null,
     hh_available: hhAvailable,
@@ -124,7 +140,8 @@ const summarizeEquipment = (rows = []) => {
   for (const row of rows) {
     const key = normalizeEquipmentName(row.nome);
     if (!key) continue;
-    const current = grouped.get(key) || { name: String(row.nome).trim(), max_quantity: 0, dates: new Set(), last_used: null };
+    const current = grouped.get(key) || { name: String(row.nome).trim(), max_quantity: 0, dates: new Set(), last_used: null, hours_used:0 };
+    current.hours_used += number(row.horas_utilizadas);
     current.max_quantity = Math.max(current.max_quantity, number(row.quantidade) || 1);
     const used = dateKey(row.data_relatorio);
     if (used) {
@@ -134,13 +151,13 @@ const summarizeEquipment = (rows = []) => {
     grouped.set(key, current);
   }
   return [...grouped.values()]
-    .map((item) => ({ name: item.name, max_quantity: item.max_quantity, days_used: item.dates.size, last_used: item.last_used }))
+    .map((item) => ({ name: item.name, max_quantity: item.max_quantity, days_used: item.dates.size, last_used: item.last_used, hours_used:item.hours_used }))
     .sort((a, b) => String(b.last_used || '').localeCompare(String(a.last_used || '')) || a.name.localeCompare(b.name));
 };
 
-const summarizeQuality = (rows = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE) => {
+const summarizeQuality = (rows = [], now = new Date(), timeZone = DEFAULT_TIME_ZONE, selectedPeriod = cockpitPeriod({}, now)) => {
   const today = dateKey(now, timeZone);
-  const from = shiftDateKey(today, -6);
+  const { from, to } = selectedPeriod;
   const open = rows.filter((row) => row.status !== 'Encerrada');
   const countStatus = (status) => rows.filter((row) => row.status === status).length;
   const gravities = ['Baixa', 'Média', 'Alta', 'Crítica'].map((gravidade) => ({
@@ -152,10 +169,10 @@ const summarizeQuality = (rows = [], now = new Date(), timeZone = DEFAULT_TIME_Z
     open: open.length,
     awaiting_approval: countStatus('Em análise'),
     in_correction: countStatus('Em andamento') + countStatus('Reprovada'),
-    recently_closed: rows.filter((row) => row.status === 'Encerrada' && inWindow(row.resolvido_em || row.atualizado_em, from, today, timeZone)).length,
+    recently_closed: rows.filter((row) => row.status === 'Encerrada' && inWindow(row.resolvido_em || row.atualizado_em, from, to, timeZone)).length,
     critical_open: open.filter((row) => row.gravidade === 'Crítica').length,
     by_gravity: gravities,
-    attention: open.filter((row) => ['Crítica', 'Alta'].includes(row.gravidade)).slice(0, 5)
+    attention: open.filter((row) => ['Crítica', 'Alta'].includes(row.gravidade)).sort((a,b) => Number(b.gravidade === 'Crítica') - Number(a.gravidade === 'Crítica')).slice(0, 10)
   };
 };
 
@@ -168,11 +185,11 @@ const safeBlock = async (name, loader, errors) => {
   }
 };
 
-const loadCockpit = async ({ project, permissions, allQuery, now = new Date() }) => {
+const loadCockpit = async ({ project, permissions, allQuery, userId, now = new Date(), period = cockpitPeriod({}, now) }) => {
   const projectId = Number(project.id);
   const errors = [];
   const today = dateKey(now);
-  const from = shiftDateKey(today, -6);
+  const { from, to } = period;
   const activitiesMetaPromise = permissions.eap
     ? safeBlock('eap_meta', () => allQuery(`
         SELECT COUNT(*) AS total, MIN(data_inicio_planejada) AS planned_start, MAX(atualizado_em) AS latest_update
@@ -198,16 +215,17 @@ const loadCockpit = async ({ project, permissions, allQuery, now = new Date() })
       WHERE r.projeto_id = ?
         AND (
           date(r.data_relatorio) BETWEEN date(?) AND date(?)
+          OR r.status IN ('Em aprovação do gestor','Em aprovação do fiscal','Reprovado')
           OR r.id IN (SELECT id FROM rdos WHERE projeto_id = ? ORDER BY data_relatorio DESC, id DESC LIMIT 5)
         )
       ORDER BY r.data_relatorio DESC, r.id DESC
-    `, [projectId, from, today, projectId]), errors);
+    `, [projectId, from, to, projectId]), errors);
 
     equipmentRowsPromise = safeBlock('equipment', () => allQuery(`
       SELECT e.nome, e.quantidade, e.horas_utilizadas, r.data_relatorio
       FROM rdo_equipamentos e INNER JOIN rdos r ON r.id = e.rdo_id
-      WHERE r.projeto_id = ? ORDER BY r.data_relatorio DESC, e.id DESC
-    `, [projectId]), errors);
+      WHERE r.projeto_id = ? AND date(r.data_relatorio) BETWEEN date(?) AND date(?) ORDER BY r.data_relatorio DESC, e.id DESC
+    `, [projectId, from, to]), errors);
   }
 
   const qualityRowsPromise = permissions.quality
@@ -221,15 +239,18 @@ const loadCockpit = async ({ project, permissions, allQuery, now = new Date() })
     activitiesMetaPromise, rdosPromise, equipmentRowsPromise, qualityRowsPromise
   ]);
   if (permissions.rdo) {
-    execution = rdos === null ? null : summarizeExecution(rdos, now);
-    workforce = rdos === null ? null : summarizeWorkforce(rdos, workforceRowsFromRdos(rdos), now);
+    execution = rdos === null ? null : summarizeExecution(rdos, now, DEFAULT_TIME_ZONE, period);
+    workforce = rdos === null ? null : summarizeWorkforce(rdos, workforceRowsFromRdos(rdos), now, DEFAULT_TIME_ZONE, period);
     equipment = equipmentRows === null ? null : { items: summarizeEquipment(equipmentRows) };
   }
-  const quality = qualityRows === null ? null : summarizeQuality(qualityRows, now);
+  const quality = qualityRows === null ? null : summarizeQuality(qualityRows, now, DEFAULT_TIME_ZONE, period);
+  const domains = await loadDomainSummaries({ project, permissions, allQuery, userId, period, safeBlock, errors });
 
   const sourceDates = [project.atualizado_em, activitiesMeta?.latest_update, execution?.recent?.[0]?.atualizado_em].filter(Boolean).sort();
   return {
-    updated_at: new Date().toISOString(),
+    updated_at: now.toISOString(),
+    period,
+    ...domains,
     project: { ...project, planned_start: activitiesMeta?.planned_start || null, activity_count: activitiesMeta ? number(activitiesMeta.total) : null },
     execution,
     workforce,
@@ -237,11 +258,14 @@ const loadCockpit = async ({ project, permissions, allQuery, now = new Date() })
     quality,
     permissions,
     traceability: {
-      sources: ['cockpit', permissions.curve_s && 'curva-s', permissions.eap && 'gantt-data', permissions.procurement && 'requisicoes-kanban', permissions.assets && 'almoxarifado', permissions.rdo && 'galeria-rdos'].filter(Boolean),
+      sources: ['cockpit', permissions.curve_s && 'curva-s', permissions.eap && 'gantt-data', permissions.procurement && 'requisicoes-kanban', permissions.assets && 'almoxarifado', permissions.rdo && 'galeria-rdos',permissions.inspections && 'folhas-verificacao',permissions.materials && 'rir',permissions.stock && 'estoque',permissions.hse && 'hse',userId && 'mensagens'].filter(Boolean),
       counts: {
         activities: activitiesMeta ? number(activitiesMeta.total) : null,
         rdos: execution?.recent?.length ?? null,
-        rncs: quality?.total ?? null
+        rncs: quality?.total ?? null,
+        inspections:domains.inspections?.total ?? null,
+        materials:domains.materials?.total ?? null,
+        stock_items:domains.stock?.item_count ?? null
       },
       latest_source_update: sourceDates.at(-1) || null,
       failed_sources: errors.map((item) => item.source)

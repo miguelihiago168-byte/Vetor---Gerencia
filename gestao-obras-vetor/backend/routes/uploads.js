@@ -2,6 +2,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { auth } = require('../middleware/auth');
+const { getQuery } = require('../config/database');
 
 const router = express.Router();
 const uploadsDir = path.join(__dirname, '..', 'uploads');
@@ -64,6 +65,10 @@ router.get('/*', auth, async (req, res) => {
     }
 
     assertTenantPathAllowed(storedPath, req.tenantId);
+    if (/^email-(?:images|attachments)\//i.test(storedPath)) {
+      const file = await getQuery('SELECT id FROM email_private_files WHERE stored_path=? AND tenant_id=? AND owner_user_id=?', [storedPath,req.tenantId,req.usuario.id]);
+      if (!file) return res.status(404).json({erro:'Arquivo não encontrado.'});
+    }
 
     const filePath = resolveUploadPath(storedPath);
     if (!fs.existsSync(filePath)) {

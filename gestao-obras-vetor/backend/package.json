@@ -20,6 +20,8 @@
     "db:check": "node scripts/runMigrations.js --status",
     "db:integrity": "node scripts/checkDatabaseIntegrity.js",
     "test:cockpit": "node tests/cockpitService.test.js",
+    "test:email-personal-db": "node tests/personalEmailDatabase.test.js",
+    "test:cockpit-browser": "node tests/cockpitBrowser.test.js",
     "test:rdo-workflow": "node tests/rdoWorkflowService.test.js",
     "test:estoque": "node tests/estoqueModule.test.js",
     "test:estoque-rastreabilidade": "node tests/estoqueRastreabilidadeUnificada.test.js",
